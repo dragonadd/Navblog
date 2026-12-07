@@ -23,18 +23,18 @@
     "words": 0
   },
   {
-    "slug": "markdown-guide",
-    "title": "Markdown 写作示例",
+    "slug": "shenlun",
+    "title": "申论总结",
     "date": "2026-11-07 10:30",
     "tags": [
       "Markdown",
       "写作"
     ],
-    "updated": "2026-11-10 02:11",
-    "category": "教程",
-    "summary": "这篇文章展示了博客支持的 Markdown 语法，写文章时可以参考。 粗体、斜体、删除线、行内代码，以及 链接。 - 无序列表项 - 另一项 - 嵌套项 1. 有序列表 2. 第二项 - [x] 已完成任务 - [ ] 未完成任务 这是一段…",
+    "updated": "2026-12-07 16:58",
+    "category": "写作",
+    "summary": "xxxxx，朴素的话语，深刻的道理，这一句话揭示了高质量发展的内在逻辑、本质内核，为我国各行各业的高质量转型发展指明了方向。当前，随着全球化进程与科技革命的加速，我国面临着“需求多元、风险交织、竞争加剧”的新挑战，无论是xxxx，还是xxx…",
     "cover": "images/markdown-cover.jpg",
     "hideSidebar": true,
-    "words": 102
+    "words": 4309
   }
 ]
