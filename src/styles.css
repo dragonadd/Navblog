@@ -1061,7 +1061,7 @@ app-sidebar .group:hover img {
   margin-bottom: 20px;
 }
 /* 连续页面底色遮住横幅，布局容器本身不显示外框。 */
-.fuwari-main-panel::before {
+.fuwari-main-panel.fuwari-main-plain::before {
   content: '';
   position: absolute;
   z-index: -1;
