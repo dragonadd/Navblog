@@ -1,14 +1,13 @@
 ---
 title: 你好，NavBlog
 date: 2026-11-08 20:00
-updated: 2026-12-16 19:57
+updated: 2026-12-16 20:01
 category: 随笔
 tags:
   - NavBlog
   - 开始
 summary: 博客搭好啦！这是一篇示例文章，介绍 NavBlog 是怎么工作的，以及接下来你可以做什么。
 pinned: true
-hidden: true
 ---
 
 欢迎来到你的新博客 🎉 这是一篇**示例文章**，你可以在后台把它删除或修改。
