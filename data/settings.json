@@ -41,7 +41,7 @@
   "articleCover": true,
   "articleCoverTop": true,
   "articleMeta": true,
-  "articleShare": true,
+  "articleShare": false,
   "articleCopyright": true,
   "articleAdjacent": true,
   "articleComment": true,
@@ -102,7 +102,28 @@
       "url": "？"
     }
   ],
-  "menus": [],
+  "menus": [
+    {
+      "name": "每日常看",
+      "url": "",
+      "blank": false,
+      "visible": true,
+      "children": [
+        {
+          "name": "健康打卡",
+          "url": "11",
+          "blank": false,
+          "visible": true
+        },
+        {
+          "name": "推荐阅读",
+          "url": "https://blog.dragonadd.top/posts/%E6%8E%A8%E8%8D%90%E9%98%85%E8%AF%BB",
+          "blank": false,
+          "visible": true
+        }
+      ]
+    }
+  ],
   "license": "CC BY-NC-SA 4.0",
   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans",
   "giscus": {
