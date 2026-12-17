@@ -1,19 +1,5 @@
 [
   {
-    "slug": "hello-world",
-    "title": "你好，NavBlog",
-    "date": "2026-11-08 20:00",
-    "tags": [
-      "NavBlog",
-      "开始"
-    ],
-    "updated": "2026-12-16 20:01",
-    "category": "随笔",
-    "summary": "博客搭好啦！这是一篇示例文章，介绍 NavBlog 是怎么工作的，以及接下来你可以做什么。",
-    "pinned": true,
-    "words": 342
-  },
-  {
     "slug": "人性的弱点",
     "title": "人性的弱点",
     "date": "2026-7-16 20:05",
