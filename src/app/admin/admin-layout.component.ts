@@ -46,7 +46,7 @@ import { LocalDemoService } from '../services/local-demo.service'
               class="fuwari-menu-item !text-sm"
               [routerLink]="m.url"
               routerLinkActive="active"
-              [routerLinkActiveOptions]="{ exact: true }"
+              [routerLinkActiveOptions]="{ exact: m.url === '/admin' }"
             >
               <i [class]="m.icon + ' w-4'"></i>{{ m.name }}
             </a>
@@ -119,6 +119,7 @@ export class AdminLayout {
     { name: '文章管理', url: '/admin', icon: 'fas fa-list' },
     { name: '写文章', url: '/admin/new', icon: 'fas fa-pen' },
     { name: '碎碎念管理', url: '/admin/moments', icon: 'far fa-comment-dots' },
+    { name: '书库管理', url: '/admin/novels', icon: 'fas fa-book-open' },
     { name: '关于页面', url: '/admin/about', icon: 'far fa-id-card' },
     { name: '站点设置', url: '/admin/settings', icon: 'fas fa-cog' },
   ]

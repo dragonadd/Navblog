@@ -1104,6 +1104,7 @@ export class SettingsPage {
     { key: 'menuCategories', label: '分类菜单' },
     { key: 'menuTags', label: '标签菜单' },
     { key: 'menuMoments', label: '碎碎念菜单' },
+    { key: 'menuNovels', label: '书库菜单' },
     { key: 'menuAbout', label: '关于菜单' },
     { key: 'menuSearch', label: '搜索按钮' },
     { key: 'mobileMenu', label: '手机菜单按钮' },

@@ -19,6 +19,26 @@ export const routes: Routes = [
       import('./pages/moments.page').then((m) => m.MomentsPage),
   },
   {
+    path: 'novels',
+    loadComponent: () =>
+      import('./pages/novels.page').then((m) => m.NovelsPage),
+  },
+  {
+    path: 'novels/:slug',
+    loadComponent: () =>
+      import('./pages/novel-detail.page').then((m) => m.NovelDetailPage),
+  },
+  {
+    path: 'novels/:slug/read',
+    loadComponent: () =>
+      import('./pages/novel-reader.page').then((m) => m.NovelReaderPage),
+  },
+  {
+    path: 'novels/:slug/chapter/:index',
+    loadComponent: () =>
+      import('./pages/novel-reader.page').then((m) => m.NovelReaderPage),
+  },
+  {
     path: 'categories',
     loadComponent: () =>
       import('./pages/taxonomy.page').then((m) => m.TaxonomyPage),

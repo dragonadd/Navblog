@@ -1061,7 +1061,7 @@ app-sidebar .group:hover img {
   margin-bottom: 20px;
 }
 /* 连续页面底色遮住横幅，布局容器本身不显示外框。 */
-.fuwari-main-panel::before {
+.fuwari-main-panel.fuwari-main-plain::before {
   content: '';
   position: absolute;
   z-index: -1;
@@ -1220,4 +1220,222 @@ app-header {
   background: var(--fuwari-primary-soft);
   color: var(--fuwari-primary-strong);
   border-bottom: 1px dashed currentColor;
+}
+
+/* ---------- 个人小说书库 & 沉浸式阅读器 ---------- */
+.novel-cover-title {
+  font-family:
+    'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Source Han Serif SC', Georgia,
+    serif;
+}
+
+.novel-format-badge {
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.novel-reader-root {
+  background-color: var(--reader-bg, #f4ecd8);
+  color: var(--reader-text, #3b2e1e);
+}
+
+.novel-reader-muted {
+  color: var(--reader-muted, #7a6952);
+}
+
+.novel-reader-paper {
+  background-color: var(--reader-surface, #fbf6e9);
+  border-color: var(--reader-border, #e2d5b7);
+}
+
+.novel-reader-bar {
+  background: color-mix(in oklab, var(--reader-surface, #fbf6e9) 92%, transparent);
+  border-color: var(--reader-border, #e2d5b7);
+  color: var(--reader-text, #3b2e1e);
+}
+
+.novel-reader-drawer {
+  background-color: var(--reader-surface, #fbf6e9);
+  border-color: var(--reader-border, #e2d5b7);
+  color: var(--reader-text, #3b2e1e);
+}
+
+.novel-reader-prose p {
+  text-indent: 2em;
+  margin-top: 0;
+  margin-bottom: var(--para-gap, 16px);
+  text-align: justify;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.novel-reader-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.novel-markdown {
+  overflow-wrap: anywhere;
+}
+.novel-markdown h1, .novel-markdown h2, .novel-markdown h3,
+.novel-markdown h4, .novel-markdown h5, .novel-markdown h6 {
+  margin: 1.4em 0 0.7em;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.novel-markdown h1 { font-size: 1.5em; }
+.novel-markdown h2 { font-size: 1.3em; }
+.novel-markdown h3 { font-size: 1.15em; }
+.novel-markdown strong { font-weight: 700; }
+.novel-markdown em { font-style: italic; }
+.novel-markdown blockquote {
+  margin: 1em 0;
+  border-left: 3px solid currentColor;
+  padding-left: 1em;
+  opacity: 0.85;
+}
+.novel-markdown blockquote p, .novel-markdown li p { text-indent: 0; }
+.novel-markdown ul, .novel-markdown ol { padding-left: 1.5em; margin: 1em 0; }
+.novel-markdown ul { list-style: disc; }
+.novel-markdown ol { list-style: decimal; }
+.novel-markdown a { text-decoration: underline; }
+.novel-markdown pre { max-width: 100%; overflow-x: auto; padding: 1em; border: 1px solid currentColor; border-radius: 0.5em; }
+.novel-markdown img { max-width: 100%; height: auto; margin: 1em auto; }
+.novel-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.novel-markdown th, .novel-markdown td { border: 1px solid currentColor; padding: 0.3em 0.6em; }
+.novel-markdown hr { margin: 1.5em 0; border-top: 1px solid currentColor; }
+
+.novel-reader-icon-btn {
+  width: 2.1rem;
+  height: 2.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.65rem;
+  color: var(--reader-text);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background-color 0.18s, color 0.18s;
+}
+
+.novel-reader-icon-btn:hover {
+  background: var(--fuwari-primary-soft);
+  color: var(--fuwari-primary);
+}
+
+.novel-reader-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--reader-border);
+  background: var(--reader-bg);
+  color: var(--reader-text);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: border-color 0.18s, color 0.18s, background-color 0.18s;
+}
+
+.novel-reader-btn:hover,
+.novel-reader-btn.active {
+  border-color: var(--fuwari-primary);
+  color: var(--fuwari-primary);
+  background: var(--fuwari-primary-soft);
+}
+
+.novel-reader-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.8rem;
+  border: 1px solid var(--reader-border);
+  background: var(--reader-bg);
+  color: var(--reader-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.18s, color 0.18s, background-color 0.18s;
+}
+
+.novel-reader-nav-btn:hover:not(:disabled) {
+  border-color: var(--fuwari-primary);
+  color: var(--fuwari-primary);
+  background: var(--fuwari-primary-soft);
+}
+
+.novel-reader-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.novel-reader-dock-btn {
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  border: 1px solid var(--reader-border);
+  background: var(--reader-surface);
+  color: var(--reader-text);
+  font-size: 10px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+  cursor: pointer;
+  transition: border-color 0.18s, color 0.18s, background-color 0.18s;
+}
+
+.novel-reader-dock-btn i {
+  font-size: 0.9rem;
+}
+
+.novel-reader-dock-btn:hover,
+.novel-reader-dock-btn.active {
+  border-color: var(--fuwari-primary);
+  color: var(--fuwari-primary);
+  background: var(--fuwari-primary-soft);
+}
+
+.novel-reader-mobile-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0.35rem 0.25rem;
+  background: transparent;
+  border: none;
+  color: var(--reader-text);
+  cursor: pointer;
+}
+
+.novel-reader-mobile-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.novel-reader-input {
+  width: 100%;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--reader-border);
+  background: var(--reader-bg);
+  color: var(--reader-text);
+  font-size: 0.85rem;
+  outline: none;
+}
+
+.novel-reader-input:focus {
+  border-color: var(--fuwari-primary);
+}
+
+.novel-reader-toc-active {
+  background: var(--fuwari-primary-soft) !important;
+  color: var(--fuwari-primary);
+  font-weight: 600;
 }

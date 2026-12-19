@@ -8,6 +8,7 @@ import { authIdentity } from '../src/shared/auth'
 import config from '../src/generated/config.json'
 import { BlogService } from '../src/app/services/blog.service'
 import { AdminStore } from '../src/app/admin/admin-store.service'
+import { NovelService } from '../src/app/services/novel.service'
 
 const names = ['location', 'document', 'localStorage', 'sessionStorage', 'FileReader'] as const
 const originals = new Map(names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]))
@@ -122,11 +123,38 @@ test('未修改的文章和关于页只读取本地静态资源', async (t) => {
     assert.match(String(url), /^http:\/\/localhost:4173\/content\//)
     return new Response('---\ntitle: 本地示例\ndate: 2026-11-10\n---\n本地文件正文')
   })
-  const { demo, store } = services()
+  const { demo, store, blog } = services()
   demo.enter()
-  assert.equal((await store.loadPost('hello-world'))?.body.trim(), '本地文件正文')
+  demo.save([{ path: 'data/posts.json', content: JSON.stringify([{ slug: 'local-fixture', title: '本地示例', date: '2026-11-10', tags: [] }]) }])
+  blog.refreshDemo()
+  assert.equal((await store.loadPost('local-fixture'))?.body.trim(), '本地文件正文')
   assert.match(await store.loadAbout(), /本地文件正文/)
   assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('原创小说在演示中无文件创建、发布与修改章节，刷新后可读且没有 Git 或部署请求', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected network') })
+  const make = () => {
+    injector = createEnvironmentInjector([LocalDemoService, BlogService, GitService, AdminStore, NovelService], null!)
+    return { demo: injector.get(LocalDemoService), store: injector.get(AdminStore), novels: injector.get(NovelService) }
+  }
+  let s = make()
+  s.demo.enter()
+  const entry = { slug: 'local-original', file: 'local-original.novel.json', format: 'original' as const, title: '本地原创', tags: [] }
+  await s.store.saveNovel(entry)
+  assert.equal(s.novels.findNovel(entry.slug)?.chapterCount, 0)
+  const loaded = await s.store.loadOriginalNovel(entry.slug)
+  const first = await s.store.saveNovelChapter(entry.slug, { title: '第一章 初遇', markdown: '**原创正文**' }, loaded.sourceText)
+  await s.store.saveNovelChapter(entry.slug, { id: first.chapter.id, title: '第一章 初遇', markdown: '> 修订正文' }, first.sourceText)
+  assert.equal((await s.novels.getChapter(entry.slug, 0)).chapter.markdown, '> 修订正文')
+  injector!.destroy()
+  s = make()
+  assert.equal(s.demo.active(), true)
+  assert.equal((await s.novels.getChapter(entry.slug, 0)).chapter.markdown, '> 修订正文')
+  await s.store.saveNovel({ ...entry, slug: 'renamed-original', title: '改名后的原创' }, { oldSlug: entry.slug, oldFile: entry.file })
+  assert.equal(s.novels.findNovel(entry.slug), undefined)
+  assert.equal((await s.novels.getChapter('renamed-original', 0)).chapter.markdown, '> 修订正文')
+  assert.equal(fetch.mock.callCount(), 0)
 })
 
 test('碎碎念演示增改删和导出只写浏览器，退出恢复正式动态', async (t) => {

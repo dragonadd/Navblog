@@ -132,6 +132,7 @@ export interface BlogSettings {
   menuCategories?: boolean
   menuTags?: boolean
   menuMoments?: boolean
+  menuNovels?: boolean
   menuAbout?: boolean
   menuSearch?: boolean
   title: string
@@ -209,4 +210,70 @@ export interface TocItem {
 export interface TaxonomyItem {
   name: string
   count: number
+}
+
+export type NovelFileFormat = 'txt' | 'epub' | 'mobi'
+export type NovelFormat = NovelFileFormat | 'original'
+
+export interface OriginalNovelChapter {
+  id: string
+  title: string
+  markdown: string
+  publishedAt: string
+  updatedAt: string
+}
+
+export interface OriginalNovelSource {
+  version: 1
+  chapters: OriginalNovelChapter[]
+}
+
+export interface NovelIndexEntry {
+  slug: string
+  /** data/novels/ 内的原文件名；原创小说使用 .novel.json 保存逐章 Markdown */
+  file: string
+  format: NovelFormat
+  title: string
+  author?: string
+  category?: string
+  tags: string[]
+  description?: string
+  /** 可选外链封面 URL（仅允许 http/https） */
+  cover?: string
+  hidden?: boolean
+  addedAt?: string
+  updatedAt?: string
+}
+
+export interface NovelMeta extends NovelIndexEntry {
+  words: number
+  chapterCount: number
+  chunkCount: number
+}
+
+export interface NovelTocChapter {
+  index: number
+  title: string
+  words: number
+  chunk: string
+  offset: number
+}
+
+export interface NovelToc {
+  meta: NovelMeta
+  chapters: NovelTocChapter[]
+}
+
+export interface NovelChapterContent {
+  index: number
+  title: string
+  words: number
+  paragraphs: string[]
+  /** 原创章节保留 Markdown，导入书籍继续按纯文本段落阅读 */
+  markdown?: string
+}
+
+export interface NovelChunk {
+  chunkIndex: number
+  chapters: NovelChapterContent[]
 }

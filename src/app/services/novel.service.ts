@@ -1,0 +1,367 @@
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
+import novelsJson from '../../generated/novels.json'
+import { BlogService } from './blog.service'
+import { LocalDemoService } from './local-demo.service'
+import {
+  buildOriginalNovel,
+  parseOriginalNovel,
+} from '../../shared/original-novels'
+import {
+  DEFAULT_READER_SETTINGS,
+  NOVEL_PROGRESS_KEY,
+  NOVEL_READER_SETTINGS_KEY,
+  normalizeProgressMap,
+  normalizeReaderSettings,
+  parseNovelIndex,
+  sortNovels,
+  type NovelProgressRecord,
+  type NovelReaderSettings,
+  type NovelReadingStatus,
+} from '../../shared/novels'
+import type {
+  NovelChapterContent,
+  NovelChunk,
+  NovelFormat,
+  NovelMeta,
+  NovelIndexEntry,
+  NovelToc,
+} from '../../shared/types'
+
+export interface RecentNovelItem {
+  novel: NovelMeta
+  progress: NovelProgressRecord
+  percent: number
+}
+
+@Injectable({ providedIn: 'root' })
+export class NovelService {
+  private blog = inject(BlogService)
+  private demo = inject(LocalDemoService)
+  private destroyRef = inject(DestroyRef)
+
+  private readonly builtNovels: NovelMeta[] = (novelsJson as NovelMeta[]) || []
+  private readonly tocCache = new Map<string, Promise<NovelToc>>()
+  private readonly chunkCache = new Map<string, Promise<NovelChunk>>()
+
+  /** 全部小说（含隐藏；在本地演示模式下自动与浏览器副本合并） */
+  readonly allNovels = computed<NovelMeta[]>(() => {
+    this.demo.version?.()
+    const builtBySlug = new Map(this.builtNovels.map((n) => [n.slug, n]))
+    const builtByFile = new Map(this.builtNovels.map((n) => [n.file, n]))
+
+    if (!this.demo.active?.()) return this.builtNovels
+
+    const demoIndexRaw = this.demo.read?.('data/novels.json')
+    const demoFiles = this.demo.listPrefix?.('data/novels/') || {}
+
+    const map = new Map<string, NovelMeta>()
+    for (const item of this.builtNovels) {
+      if (demoFiles[`data/novels/${item.file}`] === null) continue
+      map.set(item.slug, item)
+    }
+
+    if (typeof demoIndexRaw === 'string') {
+      try {
+        const entries = parseNovelIndex(demoIndexRaw)
+        const activeFiles = new Set(entries.map((e) => e.file))
+        // 移除已被改名/删除的旧映射
+        for (const [slug, meta] of [...map.entries()]) {
+          if (
+            demoFiles[`data/novels/${meta.file}`] === null ||
+            entries.some((e) => e.file === meta.file && e.slug !== slug) ||
+            (!activeFiles.has(meta.file) &&
+              entries.some((e) => e.slug === slug))
+          ) {
+            map.delete(slug)
+          }
+        }
+        for (const entry of entries) {
+          const prev =
+            builtBySlug.get(entry.slug) || builtByFile.get(entry.file)
+          const demoToc =
+            this.originalDemoPreview(entry.slug, entry.file, entry)?.toc ||
+            this.demo.getNovelToc?.(entry.slug)
+          map.set(entry.slug, {
+            ...entry,
+            words: demoToc?.meta.words ?? prev?.words ?? 0,
+            chapterCount: demoToc?.meta.chapterCount ?? prev?.chapterCount ?? 0,
+            chunkCount: demoToc?.meta.chunkCount ?? prev?.chunkCount ?? 0,
+          })
+        }
+      } catch {
+        // 损坏的演示 JSON 不破坏前台展示
+      }
+    }
+
+    return sortNovels([...map.values()])
+  })
+
+  /** 前台书库可见小说（排除 hidden） */
+  readonly novels = computed(() => this.allNovels().filter((n) => !n.hidden))
+
+  readonly categories = computed(() => {
+    const counts = new Map<string, number>()
+    for (const n of this.novels()) {
+      if (n.category) counts.set(n.category, (counts.get(n.category) || 0) + 1)
+    }
+    return [...counts.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort(
+        (a, b) =>
+          b.count - a.count || a.name.localeCompare(b.name, 'zh-Hans-CN'),
+      )
+  })
+
+  readonly formats = computed(() => {
+    const counts = new Map<NovelFormat, number>()
+    for (const n of this.novels()) {
+      counts.set(n.format, (counts.get(n.format) || 0) + 1)
+    }
+    return (['txt', 'epub', 'mobi', 'original'] as const)
+      .filter((f) => counts.has(f))
+      .map((format) => ({ format, count: counts.get(format)! }))
+  })
+
+  readonly progressMap = signal<Record<string, NovelProgressRecord>>(
+    this.readProgressFromStorage(),
+  )
+
+  readonly readerSettings = signal<NovelReaderSettings>(
+    this.readSettingsFromStorage(),
+  )
+
+  /** 当前设备最近阅读记录（用于书库顶部「继续阅读」区） */
+  readonly recentNovels = computed<RecentNovelItem[]>(() => {
+    const map = this.progressMap()
+    const bySlug = new Map(this.allNovels().map((n) => [n.slug, n]))
+    const list: RecentNovelItem[] = []
+    for (const rec of Object.values(map)) {
+      const novel = bySlug.get(rec.slug)
+      if (!novel) continue
+      const total = Math.max(1, novel.chapterCount)
+      const idx = Math.max(0, Math.min(total - 1, rec.chapterIndex))
+      const percent = Math.max(
+        0,
+        Math.min(100, Math.round(((idx + rec.scrollRatio) / total) * 100)),
+      )
+      list.push({ novel, progress: rec, percent })
+    }
+    return list.sort((a, b) =>
+      b.progress.updatedAt.localeCompare(a.progress.updatedAt),
+    )
+  })
+
+  constructor() {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.addEventListener === 'function'
+    ) {
+      const onStorage = (ev: StorageEvent) => {
+        if (ev.key === NOVEL_PROGRESS_KEY || ev.key === null) {
+          this.progressMap.set(this.readProgressFromStorage())
+        }
+        if (ev.key === NOVEL_READER_SETTINGS_KEY || ev.key === null) {
+          this.readerSettings.set(this.readSettingsFromStorage())
+        }
+      }
+      window.addEventListener('storage', onStorage)
+      this.destroyRef.onDestroy(() =>
+        window.removeEventListener('storage', onStorage),
+      )
+    }
+  }
+
+  findNovel(slug: string): NovelMeta | undefined {
+    return this.allNovels().find((n) => n.slug === slug)
+  }
+
+  getProgress(slug: string): NovelProgressRecord | null {
+    return this.progressMap()[slug] ?? null
+  }
+
+  getReadingStatus(slug: string): NovelReadingStatus {
+    return this.progressMap()[slug]?.status ?? 'unread'
+  }
+
+  saveProgress(
+    slug: string,
+    chapterIndex: number,
+    chapterTitle: string,
+    scrollRatio: number,
+    chapterCount: number,
+  ): void {
+    const clampedIndex = Math.max(
+      0,
+      Math.min(Math.max(0, chapterCount - 1), Math.floor(chapterIndex)),
+    )
+    const clampedRatio = Math.max(0, Math.min(1, Number(scrollRatio) || 0))
+    const isFinished =
+      chapterCount > 0 &&
+      clampedIndex >= chapterCount - 1 &&
+      clampedRatio >= 0.88
+    const record: NovelProgressRecord = {
+      slug,
+      chapterIndex: clampedIndex,
+      chapterTitle: chapterTitle || `第 ${clampedIndex + 1} 章`,
+      scrollRatio: Number(clampedRatio.toFixed(4)),
+      updatedAt: new Date().toISOString(),
+      status: isFinished ? 'finished' : 'reading',
+    }
+    const next = { ...this.progressMap(), [slug]: record }
+    this.progressMap.set(next)
+    this.writeProgressToStorage(next)
+  }
+
+  clearProgress(slug: string): void {
+    const cur = this.progressMap()
+    if (!Object.hasOwn(cur, slug)) return
+    const next = { ...cur }
+    delete next[slug]
+    this.progressMap.set(next)
+    this.writeProgressToStorage(next)
+  }
+
+  updateReaderSettings(patch: Partial<NovelReaderSettings>): void {
+    const next = normalizeReaderSettings({
+      ...this.readerSettings(),
+      ...patch,
+    })
+    this.readerSettings.set(next)
+    try {
+      localStorage.setItem(NOVEL_READER_SETTINGS_KEY, JSON.stringify(next))
+    } catch {
+      /* ignore storage blocked */
+    }
+  }
+
+  resetReaderSettings(): void {
+    this.updateReaderSettings(DEFAULT_READER_SETTINGS)
+  }
+
+  clearContentCache(): void {
+    this.tocCache.clear()
+    this.chunkCache.clear()
+  }
+
+  private originalDemoPreview(
+    slug: string,
+    file?: string,
+    entry?: NovelIndexEntry,
+  ) {
+    if (!this.demo.active()) return undefined
+    const meta = entry || this.allNovels().find((item) => item.slug === slug)
+    if (meta?.format !== 'original') return undefined
+    const source = this.demo.read(`data/novels/${file || meta.file}`)
+    if (typeof source === 'string')
+      return buildOriginalNovel(meta, parseOriginalNovel(source))
+    return undefined
+  }
+
+  async getToc(slug: string): Promise<NovelToc> {
+    const original = this.originalDemoPreview(slug)
+    if (original) return original.toc
+    const demoToc = this.demo.getNovelToc?.(slug)
+    if (demoToc) return demoToc
+
+    const key = slug
+    if (!this.tocCache.has(key)) {
+      const promise = this.fetchJson<NovelToc>(
+        `content/novels/${encodeURIComponent(slug)}/toc.json`,
+      ).catch((err) => {
+        this.tocCache.delete(key)
+        throw err
+      })
+      this.tocCache.set(key, promise)
+    }
+    return this.tocCache.get(key)!
+  }
+
+  async getChunk(slug: string, chunkFile: string): Promise<NovelChunk> {
+    const original = this.originalDemoPreview(slug)
+    if (original) {
+      const chunk = original.chunks.find(
+        (item) =>
+          `chunk-${String(item.chunkIndex).padStart(3, '0')}.json` ===
+          chunkFile,
+      )
+      if (!chunk) throw new Error('未找到原创章节分片')
+      return chunk
+    }
+    const demoChunk = this.demo.getNovelChunk?.(slug, chunkFile)
+    if (demoChunk) return demoChunk
+
+    const key = `${slug}/${chunkFile}`
+    if (!this.chunkCache.has(key)) {
+      const promise = this.fetchJson<NovelChunk>(
+        `content/novels/${encodeURIComponent(slug)}/${encodeURIComponent(chunkFile)}`,
+      ).catch((err) => {
+        this.chunkCache.delete(key)
+        throw err
+      })
+      this.chunkCache.set(key, promise)
+    }
+    return this.chunkCache.get(key)!
+  }
+
+  async getChapter(
+    slug: string,
+    chapterIndex: number,
+  ): Promise<{ toc: NovelToc; chapter: NovelChapterContent }> {
+    const toc = await this.getToc(slug)
+    if (!toc.chapters.length) throw new Error('该书籍没有可阅读的章节')
+    const safeIdx = Math.max(
+      0,
+      Math.min(toc.chapters.length - 1, Math.floor(chapterIndex)),
+    )
+    const entry = toc.chapters[safeIdx]
+    const chunk = await this.getChunk(slug, entry.chunk)
+    const chapter =
+      chunk.chapters[entry.offset] ||
+      chunk.chapters.find((c) => c.index === entry.index)
+    if (!chapter) throw new Error('未能读取对应章节正文')
+    return { toc, chapter }
+  }
+
+  /** 静默预加载下一章所属分片，实现翻章秒开 */
+  preloadNextChapter(slug: string, toc: NovelToc, currentIndex: number): void {
+    const next = toc.chapters[currentIndex + 1]
+    if (!next) return
+    void this.getChunk(slug, next.chunk).catch(() => {})
+  }
+
+  private async fetchJson<T>(relativePath: string): Promise<T> {
+    const res = await fetch(this.blog.url(relativePath), { cache: 'no-cache' })
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+    const text = await res.text()
+    if (/^\s*<!doctype html/i.test(text)) throw new Error('404 资源不存在')
+    return JSON.parse(text) as T
+  }
+
+  private readProgressFromStorage(): Record<string, NovelProgressRecord> {
+    try {
+      const raw = localStorage.getItem(NOVEL_PROGRESS_KEY)
+      return raw ? normalizeProgressMap(JSON.parse(raw)) : {}
+    } catch {
+      return {}
+    }
+  }
+
+  private writeProgressToStorage(map: Record<string, NovelProgressRecord>) {
+    try {
+      localStorage.setItem(NOVEL_PROGRESS_KEY, JSON.stringify(map))
+    } catch {
+      /* ignore quota / privacy mode */
+    }
+  }
+
+  private readSettingsFromStorage(): NovelReaderSettings {
+    try {
+      const raw = localStorage.getItem(NOVEL_READER_SETTINGS_KEY)
+      return raw
+        ? normalizeReaderSettings(JSON.parse(raw))
+        : { ...DEFAULT_READER_SETTINGS }
+    } catch {
+      return { ...DEFAULT_READER_SETTINGS }
+    }
+  }
+}

@@ -320,7 +320,7 @@ test('菜单格式错误有明确提示，合法链接和空的末级数组保�
   )
 })
 
-test('碎碎念和关于与其他内置菜单一样支持显隐和旧配置默认值', () => {
+test('碎碎念、书库和关于与其他内置菜单一样支持显隐和旧配置默认值', () => {
   const { injector, header } = makeHeader(
     normalize({
       menuHome: true,
@@ -328,6 +328,7 @@ test('碎碎念和关于与其他内置菜单一样支持显隐和旧配置默�
       menuCategories: true,
       menuTags: true,
       menuMoments: false,
+      menuNovels: false,
       menuAbout: false,
     }),
   )
@@ -343,12 +344,13 @@ test('碎碎念和关于与其他内置菜单一样支持显隐和旧配置默�
         menuCategories: true,
         menuTags: true,
         menuMoments: 'true',
+        menuNovels: 'true',
         menuAbout: 'false',
       }),
     )
     assert.deepEqual(
       header.visibleMenus().map((item: any) => item.url),
-      ['/archive', '/categories', '/tags', '/moments'],
+      ['/archive', '/categories', '/tags', '/moments', '/novels'],
     )
   } finally {
     injector.destroy()

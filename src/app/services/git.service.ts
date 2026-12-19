@@ -5,6 +5,7 @@ import { Base64 } from 'js-base64'
 import { BlogService } from './blog.service'
 import { LocalDemoService } from './local-demo.service'
 import { authIdentity, validateTokenText } from '../../shared/auth'
+import novelsJson from '../../generated/novels.json'
 
 export type Provider = 'github' | 'gitee' | 'gitlab'
 
@@ -21,12 +22,22 @@ export interface FileChange {
   path: string
   /** 文本内容；null 表示删除 */
   content: string | null
-  /** 已经是 base64（图片等二进制） */
+  /** 已经是 base64（图片或小说等二进制文件） */
   base64?: boolean
+  /** 强制通过 GitHub Git Blobs + Trees API 提交（适用于二进制/大体积文件） */
+  useBlob?: boolean
   /** 只对需避免丢更新的单文件使用；null 表示读取时不存在。 */
   expectedSha?: string | null
   expectedLastCommit?: string
   expectedContent?: string | null
+}
+
+export interface RepoDirEntry {
+  name: string
+  path: string
+  sha: string
+  size: number
+  type: 'file' | 'dir'
 }
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
@@ -257,6 +268,8 @@ export class GitService {
           content = JSON.stringify(this.blog.allPosts())
         else if (path === 'data/moments.json')
           content = JSON.stringify(this.blog.getMoments())
+        else if (path === 'data/novels.json')
+          content = JSON.stringify(novelsJson)
         else if (path === 'data/about.md')
           content = await this.blog.getAboutSource()
         else if (/^data\/posts\/[^/]+\.md$/.test(path)) {
@@ -264,6 +277,21 @@ export class GitService {
           content = this.blog.allPosts().some((p) => p.slug === slug)
             ? await this.blog.getPostSource(slug)
             : null
+        } else if (path.startsWith('data/novels/')) {
+          const original = novelsJson.find(
+            (novel) =>
+              novel.format === 'original' &&
+              path === `data/novels/${novel.file}`,
+          )
+          if (original) {
+            const response = await fetch(
+              this.blog.url(
+                `content/novels/${encodeURIComponent(original.slug)}/source.json`,
+              ),
+            )
+            if (!response.ok) throw new Error('无法读取原创小说内容')
+            content = await response.text()
+          } else content = null
         } else throw new Error('本地演示中无法读取此文件')
       }
       return content === null ? null : { content, sha: 'local-demo' }
@@ -306,6 +334,66 @@ export class GitService {
     }
   }
 
+  /** 列出仓库目录内的文件（目录不存在返回空数组） */
+  async listDir(
+    dirPath: string,
+    r: RepoInfo = this.repo,
+  ): Promise<RepoDirEntry[]> {
+    const clean = dirPath.replace(/^\/+|\/+$/g, '')
+    if (this.demo.active()) {
+      const prefix = clean ? `${clean}/` : ''
+      const entries = this.demo.listPrefix?.(prefix) || {}
+      return Object.entries(entries)
+        .filter(([, value]) => value !== null)
+        .map(([fullPath, value]) => ({
+          name: fullPath.slice(prefix.length),
+          path: fullPath,
+          sha: 'local-demo',
+          size: typeof value === 'string' ? value.length : 0,
+          type: 'file' as const,
+        }))
+        .filter((item) => item.name && !item.name.includes('/'))
+    }
+    try {
+      if (r.provider === 'gitlab') {
+        const d = await this.request<any[]>(
+          'GET',
+          `/projects/${this.projectPath(r)}/repository/tree?path=${encodeURIComponent(clean)}&ref=${encodeURIComponent(r.branch)}&per_page=100`,
+          undefined,
+          r,
+        )
+        if (!Array.isArray(d)) return []
+        return d.map((item) => ({
+          name: String(item.name || ''),
+          path: String(item.path || ''),
+          sha: String(item.id || ''),
+          size: 0,
+          type: item.type === 'tree' ? 'dir' : 'file',
+        }))
+      }
+      const encoded = clean
+        ? '/' + clean.split('/').map(encodeURIComponent).join('/')
+        : ''
+      const d = await this.request<any>(
+        'GET',
+        `/repos/${r.owner}/${r.repo}/contents${encoded}?ref=${encodeURIComponent(r.branch)}&t=${Date.now()}`,
+        undefined,
+        r,
+      )
+      if (!Array.isArray(d)) return []
+      return d.map((item) => ({
+        name: String(item.name || ''),
+        path: String(item.path || ''),
+        sha: String(item.sha || ''),
+        size: Number(item.size || 0),
+        type: item.type === 'dir' ? 'dir' : 'file',
+      }))
+    } catch (e: any) {
+      if (e.status === 404) return []
+      throw e
+    }
+  }
+
   /** 一次提交多个文件（GitHub/GitLab 为单次提交，Gitee 逐个提交） */
   async commit(
     changes: FileChange[],
@@ -319,12 +407,15 @@ export class GitService {
     }
     this.busy.set(true)
     try {
-      if (
+      const single = changes.length === 1 ? changes[0] : null
+      const canUseContentsApi =
         r.provider === 'github' &&
-        changes.length === 1 &&
-        changes[0].expectedSha !== undefined
-      ) {
-        const c = changes[0]
+        !!single &&
+        single.expectedSha !== undefined &&
+        !single.useBlob &&
+        (single.content === null || single.content.length < 512 * 1024)
+      if (canUseContentsApi && single) {
+        const c = single
         const old = await this.getFile(c.path, r)
         this.assertVersion(c, old)
         if (old && !old.sha)
@@ -383,11 +474,15 @@ export class GitService {
     for (const c of changes) {
       if (c.content === null) {
         tree.push({ path: c.path, mode: '100644', type: 'blob', sha: null })
-      } else if (c.base64) {
+      } else if (c.base64 || c.useBlob || c.content.length >= 256 * 1024) {
+        // 对二进制或大体积文件先创建 Git Blob（base64），再挂入 Tree，确保大文件提交稳定
         const blob = await this.request(
           'POST',
           `${base}/git/blobs`,
-          { content: c.content, encoding: 'base64' },
+          {
+            content: c.base64 ? c.content : Base64.encode(c.content),
+            encoding: 'base64',
+          },
           r,
         )
         tree.push({ path: c.path, mode: '100644', type: 'blob', sha: blob.sha })

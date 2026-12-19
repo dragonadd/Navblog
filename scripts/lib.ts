@@ -27,6 +27,8 @@ export const PATHS = {
   postsIndex: path.join(ROOT, 'data', 'posts.json'),
   about: path.join(ROOT, 'data', 'about.md'),
   moments: path.join(ROOT, 'data', 'moments.json'),
+  novelsDir: path.join(ROOT, 'data', 'novels'),
+  novelsIndex: path.join(ROOT, 'data', 'novels.json'),
   auth: path.join(ROOT, 'data', 'auth.json'),
   generated: path.join(ROOT, 'src', 'generated'),
   indexTemplate: path.join(ROOT, 'src', 'index.template.html'),

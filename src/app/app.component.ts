@@ -27,11 +27,15 @@ import {
     ToastComponent,
   ],
   template: `
-    <div
-      id="theme-fuwari"
-      class="fuwari-bg flex min-h-screen flex-col"
-      [class.fuwari-reading-layout]="isPost() && desktop()"
-    >
+    @if (isNovelReader()) {
+      <router-outlet />
+      <app-toast />
+    } @else {
+      <div
+        id="theme-fuwari"
+        class="fuwari-bg flex min-h-screen flex-col"
+        [class.fuwari-reading-layout]="isPost() && desktop()"
+      >
       <app-header />
       @if (isAdmin()) {
         <main class="fuwari-shell flex-1 pt-4 pb-12">
@@ -118,6 +122,7 @@ import {
       }
       <app-toast />
     </div>
+    }
   `,
 })
 export class AppComponent {
@@ -136,12 +141,21 @@ export class AppComponent {
   readonly isAdmin = computed(() =>
     /^\/admin(?:\/|$)/.test(this.url().split(/[?#]/)[0]),
   )
+  readonly isNovelReader = computed(() =>
+    /^\/novels\/[^/?#]+\/(?:read|chapter\/[^/?#]+)(?:\/|$)/.test(
+      this.url().split(/[?#]/)[0],
+    ),
+  )
+  readonly isNovelSection = computed(() =>
+    /^\/novels(?:\/|$)/.test(this.url().split(/[?#]/)[0]),
+  )
   readonly isPost = computed(() => /^\/posts\//.test(this.url()))
   readonly showHero = computed(() => {
     const path = this.url().split(/[?#]/)[0] || '/'
     return !!this.settings().heroEnable && /^(\/|\/page\/\d+\/?)$/.test(path)
   })
   readonly hideSidebar = computed(() => {
+    if (this.isNovelSection()) return true
     const match = this.url().match(/^\/posts\/([^/?#]+)/)
     if (!match) return false
     try {

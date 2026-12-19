@@ -80,6 +80,7 @@ export const THEME_DEFAULTS: Partial<BlogSettings> = {
   menuCategories: true,
   menuTags: true,
   menuMoments: true,
+  menuNovels: true,
   menuAbout: true,
   menuSearch: true,
 }
@@ -239,6 +240,7 @@ export function normalizeThemeSettings<T extends Partial<BlogSettings>>(
     'menuCategories',
     'menuTags',
     'menuMoments',
+    'menuNovels',
     'menuAbout',
     'menuSearch',
   ] as const) {

@@ -20,6 +20,7 @@
               { "glob": "**/*", "input": "public" },
               { "glob": "auth.json", "input": "src/generated/auth", "output": "data" },
               { "glob": "*.md", "input": "src/generated/published-posts", "output": "content/posts" },
+              { "glob": "**/*", "input": "src/generated/novels", "output": "content/novels" },
               { "glob": "about.md", "input": "data", "output": "content" }
             ],
             "styles": [

@@ -16,13 +16,19 @@ import {
 } from './lib'
 import { renderMarkdown } from '../src/shared/markdown'
 import { parseFrontMatter } from '../src/shared/frontmatter'
-import type { PostMeta } from '../src/shared/types'
+import type { NovelMeta, PostMeta } from '../src/shared/types'
+import { formatWordCount, novelFormatLabel } from '../src/shared/novels'
 import { renderCustomResources } from '../src/shared/custom-resources'
 
 const config = readConfig()
 const settings = readSettings()
 const all = readPostFiles()
 const moments = readMoments()
+const generatedNovelsFile = path.join(PATHS.generated, 'novels.json')
+const allNovels: NovelMeta[] = fs.existsSync(generatedNovelsFile)
+  ? JSON.parse(fs.readFileSync(generatedNovelsFile, 'utf8'))
+  : []
+const visibleNovels = allNovels.filter((n) => !n.hidden)
 const published = all.filter((p) => !p.meta.draft)
 const posts = published.filter((p) => !p.meta.hidden)
 const dist = PATHS.dist
@@ -153,6 +159,7 @@ const nav =
     settings.menuTags !== false ? link('tags/', '标签') : '',
     settings.menuAbout !== false ? link('about/', '关于') : '',
     settings.menuMoments !== false ? link('moments/', '碎碎念') : '',
+    settings.menuNovels !== false ? link('novels/', '书库') : '',
   ]
     .filter(Boolean)
     .join(' · ') +
@@ -332,6 +339,55 @@ write(
   }),
 )
 
+// ---------- 小说书库轻量壳页（不预渲染章节正文，避免构建变慢与 HTML 体积暴涨） ----------
+const novelsListHtml = visibleNovels.length
+  ? '<ul>' +
+    visibleNovels
+      .map(
+        (n) =>
+          `<li>${link(`novels/${enc(n.slug)}/`, n.title)}${n.author ? ` · ${escapeHtml(n.author)}` : ''} (${escapeHtml(novelFormatLabel(n.format))} · ${escapeHtml(formatWordCount(n.words))})${n.description ? `<p>${escapeHtml(n.description)}</p>` : ''}</li>`,
+      )
+      .join('') +
+    '</ul>'
+  : '<p>书库暂未收录小说。</p>'
+
+write(
+  'novels/',
+  renderPage({
+    route: 'novels/',
+    title: '个人书库',
+    description: `${settings.title} 个人小说书库`,
+    body: `${nav}<h1>个人书库</h1>${novelsListHtml}`,
+  }),
+)
+
+for (const novel of allNovels) {
+  const route = `novels/${novel.slug}/`
+  const metaParts = [
+    novel.author ? `作者：${escapeHtml(novel.author)}` : '',
+    `格式：${escapeHtml(novelFormatLabel(novel.format))}`,
+    `字数：${escapeHtml(formatWordCount(novel.words))}`,
+    `章节：${novel.chapterCount} 章`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  write(
+    route,
+    renderPage({
+      route,
+      title: `${novel.title} - 书库`,
+      description: novel.description || `${novel.title} 在线阅读`,
+      image: novel.cover,
+      body:
+        nav +
+        `<article><h1>${escapeHtml(novel.title)}</h1><p>${metaParts}</p>${
+          novel.description ? `<p>${escapeHtml(novel.description)}</p>` : ''
+        }<p>${novel.chapterCount ? link(`novels/${enc(novel.slug)}/read/`, '开始阅读') : '作者正在创作，暂无章节。'}</p></article>`,
+      extraHead: novel.hidden ? '<meta name="robots" content="noindex" />' : '',
+    }),
+  )
+}
+
 // 404 / SPA 回退（GitHub Pages 会在找不到页面时返回 404.html，由前端路由接管）
 fs.writeFileSync(path.join(dist, '404.html'), template)
 // 后台页面
@@ -355,6 +411,14 @@ if (siteRoot) {
     { loc: abs('about/') },
     // shortcut: sitemap 日期取最新发布动态，需精准追踪旧动态编辑时改为全部条目的最大更新时间。
     { loc: abs('moments/'), lastmod: moments[0]?.updated || moments[0]?.date },
+    {
+      loc: abs('novels/'),
+      lastmod: visibleNovels[0]?.updatedAt || visibleNovels[0]?.addedAt,
+    },
+    ...visibleNovels.map((n) => ({
+      loc: abs(`novels/${enc(n.slug)}/`),
+      lastmod: n.updatedAt || n.addedAt,
+    })),
     ...posts.map((p) => ({
       loc: abs(`posts/${enc(p.meta.slug)}/`),
       lastmod: p.meta.updated || p.meta.date,
@@ -410,20 +474,27 @@ fs.writeFileSync(
 )
 // GitHub Pages：禁用 Jekyll
 fs.writeFileSync(path.join(dist, '.nojekyll'), '')
-// Cloudflare 规则优先于已有资源，只匹配后台页面，避免把 JS/CSS 改写成 HTML。
+// Cloudflare 规则优先于已有资源，只匹配后台页面与书库子路由，避免把 JS/CSS/content 静态资源改写成 HTML。
 fs.writeFileSync(
   path.join(dist, '_redirects'),
   [
     ...['', '/'].map(
       (suffix) =>
+        `${config.baseHref}novels${suffix} ${config.baseHref}novels/index.html 200`,
+    ),
+    `${config.baseHref}novels/* ${config.baseHref}novels/index.html 200`,
+    ...['', '/'].map(
+      (suffix) =>
         `${config.baseHref}admin${suffix} ${config.baseHref}admin/index.html 200`,
     ),
-    ...['login', 'new', 'settings', 'about', 'moments'].flatMap((route) =>
-      ['', '/'].map(
-        (suffix) =>
-          `${config.baseHref}admin/${route}${suffix} ${config.baseHref}admin/index.html 200`,
-      ),
+    ...['login', 'new', 'settings', 'about', 'moments', 'novels'].flatMap(
+      (route) =>
+        ['', '/'].map(
+          (suffix) =>
+            `${config.baseHref}admin/${route}${suffix} ${config.baseHref}admin/index.html 200`,
+        ),
     ),
+    `${config.baseHref}admin/novels/* ${config.baseHref}admin/index.html 200`,
     `${config.baseHref}admin/edit/* ${config.baseHref}admin/index.html 200`,
   ].join('\n') + '\n',
 )
@@ -432,6 +503,8 @@ fs.writeFileSync(
   [
     `${config.baseHref}\n  Cache-Control: no-cache`,
     `${config.baseHref}index.html\n  Cache-Control: no-cache`,
+    `${config.baseHref}novels\n  Cache-Control: no-cache`,
+    `${config.baseHref}novels/*\n  Cache-Control: no-cache`,
     `${config.baseHref}admin\n  Cache-Control: no-cache`,
     `${config.baseHref}admin/*\n  Cache-Control: no-cache`,
     `${config.baseHref}data/auth.json\n  Cache-Control: no-store, max-age=0`,
@@ -439,5 +512,5 @@ fs.writeFileSync(
 )
 
 console.log(
-  `[postbuild] 已生成 ${published.length} 篇文章静态页、${paginated ? `${totalPages} 个分页` : '自动加载（无分页）'}；RSS=${settings.rssEnable !== false}，PWA=${!!settings.pwaEnable}`,
+  `[postbuild] 已生成 ${published.length} 篇文章静态页、${allNovels.length} 本小说轻量壳页、${paginated ? `${totalPages} 个分页` : '自动加载（无分页）'}；RSS=${settings.rssEnable !== false}，PWA=${!!settings.pwaEnable}`,
 )

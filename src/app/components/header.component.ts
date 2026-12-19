@@ -385,6 +385,7 @@ export class HeaderComponent {
     { name: '分类', url: '/categories', icon: 'fas fa-folder-open' },
     { name: '标签', url: '/tags', icon: 'fas fa-tags' },
     { name: '碎碎念', url: '/moments', icon: 'far fa-comment-dots' },
+    { name: '书库', url: '/novels', icon: 'fas fa-book-open' },
     { name: '关于', url: '/about', icon: 'fas fa-user' },
   ]
 
@@ -397,11 +398,18 @@ export class HeaderComponent {
           '/categories': 'menuCategories',
           '/tags': 'menuTags',
           '/moments': 'menuMoments',
+          '/novels': 'menuNovels',
           '/about': 'menuAbout',
         } as const
       )[
         m.url as
-          '/' | '/archive' | '/categories' | '/tags' | '/moments' | '/about'
+          | '/'
+          | '/archive'
+          | '/categories'
+          | '/tags'
+          | '/moments'
+          | '/novels'
+          | '/about'
       ]
       return !key || this.settings()[key] !== false
     }),

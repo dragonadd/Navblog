@@ -16,6 +16,7 @@ import {
 } from './lib'
 import { renderCustomResources } from '../src/shared/custom-resources'
 import { resolveDark } from '../src/shared/theme-settings'
+import { buildAllNovels, writeBuiltNovels } from './novels'
 
 const config = readConfig()
 if (!config.branch)
@@ -31,6 +32,7 @@ const posts = readPostFiles().map((p) => p.meta)
 const published = posts.filter((p) => !p.draft)
 const moments = readMoments()
 const auth = readAuth()
+const builtNovels = await buildAllNovels(PATHS.novelsDir, PATHS.novelsIndex)
 if (settings.pwaEnable) createManifest(settings, config.baseHref)
 
 fs.writeFileSync(PATHS.postsIndex, JSON.stringify(posts, null, 2) + '\n')
@@ -66,6 +68,7 @@ fs.writeFileSync(
   `${PATHS.generated}/posts.json`,
   JSON.stringify(published, null, 2),
 )
+writeBuiltNovels(builtNovels, PATHS.generated)
 
 let html = fs.readFileSync(PATHS.indexTemplate, 'utf8')
 const title = settings.subtitle
@@ -115,4 +118,6 @@ fs.writeFileSync(
   renderCustomResources(html, settings, config.baseHref),
 )
 
-console.log(`[prepare] ${posts.length} 篇文章，baseHref=${config.baseHref}`)
+console.log(
+  `[prepare] ${posts.length} 篇文章，${builtNovels.length} 本小说，baseHref=${config.baseHref}`,
+)

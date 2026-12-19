@@ -49,6 +49,27 @@ export const adminRoutes: Routes = [
         loadComponent: () =>
           import('./moments.page').then((m) => m.AdminMomentsPage),
       },
+      {
+        path: 'novels',
+        loadComponent: () =>
+          import('./novels.page').then((m) => m.AdminNovelsPage),
+      },
+      {
+        path: 'novels/new',
+        loadComponent: () =>
+          import('./novel-editor.page').then((m) => m.AdminNovelEditorPage),
+      },
+      {
+        path: 'novels/edit/:slug',
+        loadComponent: () =>
+          import('./novel-editor.page').then((m) => m.AdminNovelEditorPage),
+      },
+      {
+        path: 'novels/:slug/chapters',
+        loadComponent: () =>
+          import('./novel-chapters.page').then((m) => m.AdminNovelChaptersPage),
+        canDeactivate: [(page: { canLeave(): boolean }) => page.canLeave()],
+      },
     ],
   },
 ]
