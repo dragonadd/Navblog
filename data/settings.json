@@ -52,6 +52,7 @@
   "menuTags": false,
   "menuMoments": true,
   "menuNovels": true,
+  "homeOriginal": false,
   "menuAbout": true,
   "menuSearch": true,
   "title": "DragonAdd",
