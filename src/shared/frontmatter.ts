@@ -1,3 +1,4 @@
+import { normalizePostDate, newestFirst } from './post-date'
 // Markdown front matter 解析 / 生成（浏览器端与构建脚本共用）
 import yaml from 'js-yaml'
 import type { PostMeta } from './types'
@@ -108,11 +109,11 @@ export function normalizeMeta(
   const meta: PostMeta = {
     slug,
     title: toStr(data['title']) || slug,
-    date: toStr(data['date']),
+    date: normalizePostDate(toStr(data['date'])) || toStr(data['date']),
     tags: toTags(data['tags']),
   }
   const updated = toStr(data['updated'])
-  if (updated) meta.updated = updated
+  if (updated) meta.updated = normalizePostDate(updated) || updated
   const category = toStr(data['category'] ?? data['categories'])
   if (category) meta.category = category
   const summary = toStr(data['summary'] ?? data['description'])
@@ -169,7 +170,7 @@ export function stringifyPost(meta: PostMeta, body: string): string {
 export function sortPosts<T extends PostMeta>(posts: T[]): T[] {
   return [...posts].sort((a, b) => {
     if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1
-    return (b.date || '').localeCompare(a.date || '')
+    return newestFirst(a, b) || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0)
   })
 }
 

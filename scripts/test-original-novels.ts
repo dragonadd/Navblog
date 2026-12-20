@@ -367,6 +367,70 @@ function setupStore(novelService?: Partial<NovelService>) {
   return { files, reads, changes, injector, store: injector.get(AdminStore) }
 }
 
+test('分章目录可前插、重排、删除、恢复，保留文件名、批注和首次发布时间', async () => {
+  const s = setupStore()
+  try {
+    await s.store.saveNovel({ ...folderBook, status: '连载中' })
+    const dir = 'data/novels/' + folderBook.file + '/'
+    const content = stringifyOriginalNovelChapter(chapter, 1)
+      .replace('order: 1', 'order: 1 # 顺序')
+      .replace(/\n/g, '\r\n')
+    s.files.set(dir + '001-第一章-初遇.md', content)
+    const loaded = await s.store.loadOriginalNovel(book.slug)
+    assert.equal(loaded.entry.status, '连载中')
+    const inserted = await s.store.arrangeChapters(
+      book.slug,
+      loaded.sourceText,
+      {
+        kind: 'insert',
+        to: 0,
+        value: { title: chapter.title, markdown: '新增', volume: '第一卷' },
+      },
+    )
+    assert.equal(inserted.source.chapters[0].volume, '第一卷')
+    assert.equal(
+      s.files.get(dir + '001-第一章-初遇.md'),
+      content.replace('order: 1', 'order: 2'),
+    )
+    await assert.rejects(
+      s.store.arrangeChapters(book.slug, loaded.sourceText, {
+        kind: 'delete',
+        id: chapter.id,
+      }),
+      /修改/,
+    )
+    const moved = await s.store.arrangeChapters(
+      book.slug,
+      inserted.sourceText,
+      { kind: 'move', id: chapter.id, to: 0 },
+    )
+    assert.equal(s.files.get(dir + '001-第一章-初遇.md'), content)
+    assert.equal(moved.source.chapters[0].id, chapter.id)
+    const del = await s.store.arrangeChapters(book.slug, moved.sourceText, {
+      kind: 'delete',
+      id: chapter.id,
+    })
+    assert.equal(del.source.chapters.length, 1)
+    s.files.delete(dir + '.gitkeep')
+    await s.store.arrangeChapters(book.slug, del.sourceText, {
+      kind: 'delete',
+      id: inserted.added!.id,
+    })
+    assert.ok(s.files.has(dir + '.gitkeep'))
+    const empty = await s.store.loadOriginalNovel(book.slug)
+    const restored = await s.store.arrangeChapters(
+      book.slug,
+      empty.sourceText,
+      { kind: 'insert', to: 0, value: chapter, restore: chapter },
+    )
+    assert.equal(restored.source.chapters[0].publishedAt, time)
+    assert.equal(restored.source.chapters[0].id, chapter.id)
+    assert.equal(restored.source.chapters[0].markdown, chapter.markdown)
+  } finally {
+    s.injector.destroy()
+  }
+})
+
 test('打开分章书时只复用同名且 Git 版本一致的静态原稿，修改只读写该章', async () => {
   const dir = 'data/novels/' + folderBook.file + '/'
   const first = stringifyOriginalNovelChapter(chapter, 1)

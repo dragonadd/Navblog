@@ -1,4 +1,6 @@
 // 构建阶段小说扫描、多格式解析（TXT / EPUB / MOBI）与分片打包
+import { createHash, randomUUID } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -35,6 +37,7 @@ import type {
 } from '../src/shared/types'
 
 export interface ParsedEbookResult {
+  skippedPreviewCount?: number
   title: string
   author: string
   description: string
@@ -415,6 +418,21 @@ export function parseTxtBuffer(
   }
 }
 
+/** 有些 EPUB 会在卷首倒序附上最新章节。只识别首尾连续镜像的完整副本。 */
+export function mirroredPreviewCount(chapters: RawChapter[]): number {
+  let count = 0
+  const titles = new Set<string>()
+  while ((count + 1) * 2 < chapters.length) {
+    const first = chapters[count], last = chapters[chapters.length - 1 - count]
+    if (!first.title || first.title !== last.title || !first.paragraphs.length ||
+        first.paragraphs.length !== last.paragraphs.length ||
+        !first.paragraphs.every((p,i) => p === last.paragraphs[i])) break
+    titles.add(first.title)
+    count++
+  }
+  return titles.size >= 3 ? count : 0
+}
+
 /** 解析 EPUB 小说（临时资源仅写入系统临时目录并立即清理，绝不写入仓库） */
 export async function parseEpubBuffer(
   buf: Buffer,
@@ -426,7 +444,9 @@ export async function parseEpubBuffer(
     book = await initEpubFile(new Uint8Array(buf), tmpDir)
     const meta = book.getMetadata()
     const fromName = parseNovelFilename(fileName)
-    const chapters = await extractChaptersFromParser(book)
+    const raw = await extractChaptersFromParser(book)
+    const skippedPreviewCount = mirroredPreviewCount(raw)
+    const chapters = raw.slice(skippedPreviewCount)
     if (!chapters.length) {
       throw new Error(
         `EPUB 文件「${fileName}」未能提取到任何文本章节（可能为纯扫描图片或带 DRM 加密）。`,
@@ -452,7 +472,14 @@ export async function parseEpubBuffer(
       .map((s) => cleanPlainMetadata(s?.subject))
       .filter(Boolean)
       .slice(0, 5)
-    return { title, author, description, tags, chapters }
+    return {
+      title,
+      author,
+      description,
+      tags,
+      chapters,
+      ...(skippedPreviewCount ? { skippedPreviewCount } : {}),
+    }
   } catch (err: any) {
     if (String(err?.message || '').includes(fileName)) throw err
     throw new Error(
@@ -533,10 +560,69 @@ export function readNovelIndexFile(indexPath: string): NovelIndexEntry[] {
   return parseNovelIndex(fs.readFileSync(indexPath, 'utf8'))
 }
 
+type PackedEbook = Omit<ParsedEbookResult, 'chapters'> &
+  ReturnType<typeof buildNovelChunks> & { format: NovelFormat }
+
+/** 缓存与站点配置、文件时间解耦，原稿、文件名或解析代码变化时重建。 */
+async function packEbook(
+  buf: Buffer,
+  fileName: string,
+  cacheDir?: string,
+): Promise<PackedEbook> {
+  let dest = ''
+  if (cacheDir) {
+    const hash = createHash('sha256')
+      .update(buf)
+      .update('\0' + fileName + '\0')
+    for (const input of [
+      './novels.ts',
+      '../src/shared/novels.ts',
+      '../pnpm-lock.yaml',
+    ])
+      hash.update(
+        fs.readFileSync(fileURLToPath(new URL(input, import.meta.url))),
+      )
+    dest = path.join(cacheDir, hash.digest('hex') + '.json')
+    if (fs.existsSync(dest))
+      try {
+        const cached: PackedEbook = JSON.parse(fs.readFileSync(dest, 'utf8'))
+        if (
+          cached.format === novelFormatFromFile(fileName) &&
+          cached.chunks?.length &&
+          cached.tocChapters?.length &&
+          cached.totalWords > 0
+        )
+          return cached
+      } catch {
+        /* 缓存损坏时从原文件还原 */
+      }
+  }
+  const {
+    format,
+    parsed: { chapters, ...meta },
+  } = await parseNovelBuffer(buf, fileName)
+  const packed = { format, ...meta, ...buildNovelChunks(chapters) }
+  if (dest && cacheDir) {
+    const tmp = dest + '.' + randomUUID() + '.tmp'
+    try {
+      fs.mkdirSync(cacheDir, { recursive: true })
+      fs.writeFileSync(tmp, JSON.stringify(packed))
+      fs.renameSync(tmp, dest)
+    } catch {
+      console.warn('书籍缓存未能写入，继续构建')
+      try {
+        fs.rmSync(tmp, { force: true })
+      } catch {}
+    }
+  }
+  return packed
+}
+
 /** 扫描 data/novels/，合并 data/novels.json 元数据并生成分片结构 */
 export async function buildAllNovels(
   novelsDir: string,
   indexPath: string,
+  cacheDir?: string,
 ): Promise<BuiltNovel[]> {
   const indexEntries = readNovelIndexFile(indexPath)
   const byFile = new Map<string, NovelIndexEntry>(
@@ -567,7 +653,8 @@ export async function buildAllNovels(
     const filePath = path.join(novelsDir, fileName)
     const stat = fs.statSync(filePath)
     const buf = fs.readFileSync(filePath)
-    const { format, parsed } = await parseNovelBuffer(buf, fileName)
+    const parsed = await packEbook(buf, fileName, cacheDir)
+    const { format } = parsed
     const override = byFile.get(fileName)
 
     const slug = override
@@ -575,7 +662,7 @@ export async function buildAllNovels(
       : makeNovelSlug(parsed.title || parseNovelFilename(fileName).title, usedSlugs)
     usedSlugs.add(slug)
 
-    const { tocChapters, chunks, totalWords } = buildNovelChunks(parsed.chapters)
+    const { tocChapters, chunks, totalWords } = parsed
     if (!tocChapters.length) {
       throw new Error(`小说「${fileName}」清洗后未包含可读文本章节。`)
     }
@@ -589,6 +676,9 @@ export async function buildAllNovels(
       tags: override ? override.tags : parsed.tags,
       words: totalWords,
       chapterCount: tocChapters.length,
+      ...(parsed.skippedPreviewCount
+        ? { skippedPreviewCount: parsed.skippedPreviewCount }
+        : {}),
       chunkCount: chunks.length,
       addedAt: override?.addedAt || fallbackDate,
     }
@@ -623,6 +713,19 @@ export function writeBuiltNovels(
   fs.rmSync(outRoot, { recursive: true, force: true })
   fs.mkdirSync(outRoot, { recursive: true })
 
+  fs.writeFileSync(
+    path.join(outRoot, 'search.json'),
+    JSON.stringify(
+      built
+        .filter((b) => !b.meta.hidden)
+        .map((b) => ({
+          file: b.meta.file,
+          titles: b.toc.chapters.map((c) =>
+            [c.volume, c.title].filter(Boolean).join(' · '),
+          ),
+        })),
+    ),
+  )
   for (const novel of built) {
     const bookDir = path.join(outRoot, novel.meta.slug)
     fs.mkdirSync(bookDir, { recursive: true })

@@ -26,7 +26,10 @@ import {
   imports: [RouterLink, GiscusComponent, FormsModule],
   template: `
     @if (meta(); as m) {
-      <article class="fuwari-card overflow-hidden p-5 md:p-8">
+      <article
+        class="fuwari-card overflow-hidden p-5 md:p-8"
+        [class.focus-article]="focus()"
+      >
         @if (
           m.cover &&
           blog.settings().articleCover !== false &&
@@ -39,6 +42,14 @@ import {
           />
         }
         <header class="mb-6">
+          <button
+            class="fuwari-btn float-right ml-2 !px-3 !text-xs"
+            [attr.aria-pressed]="focus()"
+            (click)="focus.set(!focus())"
+          >
+            <i class="fas fa-book-open"></i
+            >{{ focus() ? '退出专注' : '专注阅读' }}
+          </button>
           <h1 class="text-3xl leading-tight font-bold lg:text-4xl">
             {{ m.title }}
           </h1>
@@ -49,7 +60,7 @@ import {
                   ><i class="far fa-calendar-alt"></i></span
                 >{{ date(m.date) }}</span
               >
-              @if (m.updated) {
+              @if (m.updated && date(m.updated) !== date(m.date)) {
                 <span class="fuwari-meta-item"
                   ><span class="fuwari-meta-icon"
                     ><i class="fas fa-pen"></i></span
@@ -262,6 +273,7 @@ import {
   `,
 })
 export class PostPage implements OnDestroy {
+  readonly focus = signal(false)
   readonly blog = inject(BlogService)
   private toast = inject(ToastService)
   private sanitizer = inject(DomSanitizer)

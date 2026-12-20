@@ -29,6 +29,9 @@ importers:
       '@fortawesome/fontawesome-free':
         specifier: ^6.7.2
         version: 6.7.2
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       highlight.js:
         specifier: ^11.11.1
         version: 11.12.0

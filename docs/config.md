@@ -82,6 +82,7 @@ PWA 支持安装参数配置，不提供 Service Worker 或离线缓存；安装
 | 字段 | 说明 |
 | --- | --- |
 | `heroEnable` | 是否显示首页顶部横幅 |
+| `homeOriginal` | 首页显示最近创作，默认开启。只展示有章节的公开原创小说，可在「站点设置 → 首页」关闭 |
 | `heroImage` | 横幅图片地址 |
 | `heroCreditText` / `heroCreditLink` | 横幅右下角署名文字与链接 |
 | `themeHue` | 默认主题色相（0～360）。访客也可以通过调色盘自行调整 |
@@ -225,7 +226,9 @@ Markdown 链接和图片仅允许 HTTP(S) 或站内路径，拒绝执行协议�
 
 `icon` 使用 [Font Awesome 6](https://fontawesome.com/search?o=r&m=free) 的类名。
 
-在后台“顶部菜单显示”控制 `menuHome`、`menuArchive`、`menuCategories`、`menuTags`、`menuMoments`、`menuAbout`，默认都显示；`menuSearch` 和 `mobileMenu` 控制搜索及手机菜单按钮。所有内置开关在手机和桌面一致生效。
+在「站点设置 → 菜单」控制 `menuHome`、`menuArchive`、`menuCategories`、`menuTags`、`menuMoments`、`menuNovels` 和 `menuAbout`，默认都显示。`menuSearch` 和 `mobileMenu` 控制搜索及手机菜单按钮。所有内置开关在手机和桌面一致生效。
+
+设置页可以搜索分组及常用关键词。顶部保存栏显示修改状态，「撤销」会放弃尚未保存的全部设置。「文章与布局」中的「恢复阅读默认值」只重置阅读与列表选项，保存后生效。
 
 额外菜单的 `visible` 默认 true，`blank` 控制新窗口，`children` 是二级菜单数组。父菜单有链接时保留链接和独立展开按钮；没有链接时必须至少有一个子项。父子项均可隐藏，数据不会被删除；全部子项隐藏且父链接为空时不显示该分组。支持 HTTP(S)、站内路径、mailto 和 tel；保存时校验链接，拒绝凭据、危险协议和非空第三层菜单。站内链接按部署 baseHref 解析。顶栏保持 60px 吸顶，桌面可用宽度为 1200px，与主面板对齐，小屏自动缩窄。首页固定横幅，侧栏和文章面板整体滚动并覆盖横幅；桌面文章页正文与侧栏各自滚动，手机自然单列。菜单过多时在中间区域横向滚动，手机下拉区域可纵向滚动。
 

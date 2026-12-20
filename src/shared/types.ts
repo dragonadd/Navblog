@@ -133,6 +133,7 @@ export interface BlogSettings {
   menuTags?: boolean
   menuMoments?: boolean
   menuNovels?: boolean
+  homeOriginal?: boolean
   menuAbout?: boolean
   menuSearch?: boolean
   title: string
@@ -216,6 +217,7 @@ export type NovelFileFormat = 'txt' | 'epub' | 'mobi'
 export type NovelFormat = NovelFileFormat | 'original'
 
 export interface OriginalNovelChapter {
+  volume?: string
   id: string
   title: string
   markdown: string
@@ -229,6 +231,7 @@ export interface OriginalNovelSource {
 }
 
 export interface NovelIndexEntry {
+  status?: '连载中' | '已完结' | '暂停更新'
   slug: string
   /** 相对 data/novels/ 的路径。原创使用 <标识>/chapters，兼容旧版 .novel.json。 */
   file: string
@@ -246,12 +249,18 @@ export interface NovelIndexEntry {
 }
 
 export interface NovelMeta extends NovelIndexEntry {
+  /** EPUB 卷首倒序预览副本数量，用来兼容原始章节链接。 */
+  skippedPreviewCount?: number
+  chapterIds?: string[]
+  latestChapter?: { title: string; index: number; updatedAt: string }
   words: number
   chapterCount: number
   chunkCount: number
 }
 
 export interface NovelTocChapter {
+  id?: string
+  volume?: string
   index: number
   title: string
   words: number
@@ -265,6 +274,8 @@ export interface NovelToc {
 }
 
 export interface NovelChapterContent {
+  id?: string
+  volume?: string
   index: number
   title: string
   words: number

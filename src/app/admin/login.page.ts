@@ -183,6 +183,8 @@ export class LoginPage implements OnDestroy {
   private configVersion = 0
   constructor() {
     this.blog.setTitle('登录')
+    if (this.router.currentNavigation?.()?.extras.info === 'logout')
+      this.git.logout()
     if (this.demo.active() || this.git.isLogin())
       this.router.navigateByUrl('/admin')
     else void this.loadConfig()

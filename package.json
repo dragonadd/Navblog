@@ -26,6 +26,10 @@
   "scripts": {
     "setup": "tsx ./scripts/init.ts",
     "prepare-data": "tsx ./scripts/prepare.ts",
+    "check-index": "tsx ./scripts/post-index.ts --check",
+    "test": "tsx ./scripts/run-tests.ts",
+    "test:build": "tsx ./scripts/run-tests.ts --build",
+    "sync-index": "tsx ./scripts/post-index.ts",
     "migrate-novels": "tsx ./scripts/migrate-novels.ts",
     "start": "tsx ./scripts/prepare.ts && ng serve --host 0.0.0.0 --port=7002",
     "build": "tsx ./scripts/prepare.ts && ng build && tsx ./scripts/postbuild.ts",
@@ -42,6 +46,7 @@
     "@angular/platform-browser": "^21.0.6",
     "@angular/router": "^21.0.6",
     "@fortawesome/fontawesome-free": "^6.7.2",
+    "fflate": "0.8.4",
     "highlight.js": "^11.11.1",
     "js-base64": "^3.7.8",
     "js-yaml": "^4.1.1",

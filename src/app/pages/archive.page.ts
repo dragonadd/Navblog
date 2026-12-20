@@ -1,3 +1,4 @@
+import { archiveMonth, newestFirst } from '../../shared/post-date'
 import { Component, computed, inject } from '@angular/core'
 import { RouterLink } from '@angular/router'
 import { BlogService, formatDate } from '../services/blog.service'
@@ -58,11 +59,9 @@ export class ArchivePage {
   readonly date = formatDate
   readonly groups = computed(() => {
     const map = new Map<string, PostMeta[]>()
-    const sorted = [...this.blog.posts()].sort((a, b) =>
-      (b.date || '').localeCompare(a.date || ''),
-    )
+    const sorted = [...this.blog.posts()].sort(newestFirst)
     for (const p of sorted) {
-      const y = /^\d{4}-\d{2}/.test(p.date) ? p.date.slice(0, 7) : 'unknown'
+      const y = archiveMonth(p.date)
       if (!map.has(y)) map.set(y, [])
       map.get(y)!.push(p)
     }

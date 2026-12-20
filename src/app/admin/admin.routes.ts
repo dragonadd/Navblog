@@ -36,6 +36,7 @@ export const adminRoutes: Routes = [
       },
       {
         path: 'settings',
+        canDeactivate: [(page: { canLeave(): boolean }) => page.canLeave()],
         loadComponent: () =>
           import('./settings.page').then((m) => m.SettingsPage),
       },

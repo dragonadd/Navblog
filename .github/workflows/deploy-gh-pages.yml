@@ -37,6 +37,7 @@ jobs:
         env:
           BLOG_BASE_HREF: ${{ steps.pages.outputs.base_path }}/
           BLOG_SITE_URL: ${{ steps.pages.outputs.base_url }}
+      - run: pnpm test
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/browser

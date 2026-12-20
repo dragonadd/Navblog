@@ -18,6 +18,14 @@ function setup() {
   let commits = 0
   const changes: any[][] = []
   const git = {
+    listDir: async (dir: string) =>
+      [...files]
+        .filter(([path]) => path.startsWith(dir + '/'))
+        .map(([path, content]) => ({
+          type: 'file',
+          name: path.slice(dir.length + 1),
+          sha: 'version-' + content,
+        })),
     getFile: async (path: string) =>
       files.has(path)
         ? {
@@ -60,6 +68,38 @@ function setup() {
   }
   return { files, create, changes, commits: () => commits }
 }
+test('校验索引要求确认，拒绝过期目录，无差异时不生成提交', async () => {
+  const s = setup(),
+    a = s.create()
+  try {
+    s.files.set(
+      'data/posts/second.md',
+      stringifyPost({ ...meta, slug: 'second', hidden: true }, '新增正文'),
+    )
+    await a.store.auditIndex(() => false)
+    assert.equal(s.commits(), 0)
+    await assert.rejects(
+      a.store.auditIndex(() => {
+        s.files.set('data/posts/first.md', stringifyPost(meta, '并发修改'))
+        return true
+      }),
+      /目录有变化/,
+    )
+    assert.equal(s.commits(), 0)
+    await a.store.auditIndex(() => true)
+    assert.deepEqual(
+      s.changes[0].map((c) => c.path),
+      ['data/posts.json'],
+    )
+    assert.equal(a.store.posts().find((p) => p.slug === 'second')?.hidden, true)
+    await a.store.auditIndex(() => {
+      throw new Error('不应再次要求确认')
+    })
+    assert.equal(s.commits(), 1)
+  } finally {
+    a.injector.destroy()
+  }
+})
 test('文章旧编辑窗口不能覆盖新正文，成功保存后可再次保存', async () => {
   const s = setup(),
     a = s.create(),

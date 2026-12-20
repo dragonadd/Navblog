@@ -12,10 +12,10 @@
   --fuwari-bg: #f3f4f8;
   --fuwari-bg-soft: hsl(var(--hue) 40% 95%);
   --fuwari-surface: #ffffff;
-  --fuwari-muted: #72767d;
+  --fuwari-muted: #646972;
   --fuwari-text: #232a37;
   --fuwari-primary: hsl(var(--hue) 85% 45%);
-  --fuwari-primary-strong: hsl(var(--hue) 85% 38%);
+  --fuwari-primary-strong: color-mix(in oklab, var(--fuwari-primary) 59%, #191d25);
   --fuwari-primary-soft: hsl(var(--hue) 85% 62% / 0.14);
   --fuwari-border: hsl(var(--hue) 18% 89%);
   --fuwari-gradient: linear-gradient(
@@ -518,21 +518,21 @@ a {
     font-size: 0.875rem;
     font-weight: 600;
     background: var(--fuwari-primary-soft);
-    color: var(--fuwari-primary);
+    color: var(--fuwari-primary-strong);
     border: none;
     cursor: pointer;
     transition: all 0.2s;
   }
   .fuwari-btn:hover {
-    background: var(--fuwari-primary);
-    color: #fff;
+    background: var(--fuwari-primary-strong);
+    color: var(--fuwari-surface);
   }
   .fuwari-btn.solid {
-    background: var(--fuwari-primary);
-    color: #fff;
+    background: var(--fuwari-primary-strong);
+    color: var(--fuwari-surface);
   }
   .fuwari-btn.solid:hover {
-    background: var(--fuwari-primary-strong);
+    filter: brightness(0.92);
   }
   .fuwari-btn.danger {
     background: rgba(239, 68, 68, 0.12);
@@ -1439,3 +1439,14 @@ app-header {
   color: var(--fuwari-primary);
   font-weight: 600;
 }
+
+.fuwari-chip.active,.fuwari-menu-item.active,.fuwari-primary,.fuwari-section-title i,.fuwari-meta-icon,.fuwari-social-btn { color:var(--fuwari-primary-strong) }
+.fuwari-main-grid:has(.focus-article) {grid-template-columns:minmax(0,1fr);max-width:810px;margin-inline:auto}
+.fuwari-main-grid:has(.focus-article) .fuwari-sidebar-column,
+#theme-fuwari:has(.focus-article) app-float-buttons,
+.focus-article :is(.fuwari-meta,header .fuwari-chip) {display:none}
+.focus-article .prose-blog {font-size:1.1rem;line-height:2;letter-spacing:0}
+.focus-article .prose-blog p {line-height:inherit;margin-block:1.15em}
+body:has(.desk.focused){overflow:hidden}
+app-admin-layout nav>*{flex-shrink:0}
+@media(max-width:1023px){app-admin-layout nav .fuwari-menu-item{padding:.45rem .65rem}}

@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import {
   PATHS,
+  ROOT,
   readConfig,
   readSettings,
   readPostFiles,
@@ -32,7 +33,11 @@ const posts = readPostFiles().map((p) => p.meta)
 const published = posts.filter((p) => !p.draft)
 const moments = readMoments()
 const auth = readAuth()
-const builtNovels = await buildAllNovels(PATHS.novelsDir, PATHS.novelsIndex)
+const builtNovels = await buildAllNovels(
+  PATHS.novelsDir,
+  PATHS.novelsIndex,
+  ROOT + '/tmp/navblog-books',
+)
 if (settings.pwaEnable) createManifest(settings, config.baseHref)
 
 fs.writeFileSync(PATHS.postsIndex, JSON.stringify(posts, null, 2) + '\n')

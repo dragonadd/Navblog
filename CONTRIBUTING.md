@@ -43,7 +43,9 @@ pnpm start          # http://localhost:7002
 
 ## 检查改动
 
-提交前运行 `pnpm run build`，并按修改范围执行 `scripts/test-*.ts` 中的相关测试。例如：
+提交前先运行 `pnpm run check-index`，检查 `data/posts.json` 与原稿是否一致。确认原稿无误后可用 `pnpm run sync-index` 同步索引。随后运行 `pnpm run build` 和 `pnpm test`。常规测试会读取 `src/generated` 和 `dist/browser`，请使用本次构建结果。
+
+调试时也可以按改动范围单独执行测试。
 
 | 范围 | 命令 |
 | --- | --- |
@@ -52,8 +54,9 @@ pnpm start          # http://localhost:7002
 | 碎碎念 | `pnpm exec tsx scripts/test-moments.ts`、`pnpm exec tsx scripts/test-moments-git.ts` |
 | 导航与侧栏 | `pnpm exec tsx scripts/test-navigation-layout.ts` |
 | 外观与站点输出 | `pnpm exec tsx scripts/test-site-options.ts`、`pnpm exec tsx scripts/test-site-output.ts` |
+| 小说写作、续读、搜索和导出 | `pnpm exec tsx scripts/test-writing-flow.ts`、`pnpm exec tsx scripts/test-original-novels.ts` |
 
-涉及发布产物时，可运行对应的 `test-*-build.ts` 脚本。这些脚本会临时创建测试内容并执行构建，请在没有其他构建任务同时运行时执行；结束后会恢复项目数据。
+涉及发布产物、仓库配置或预览服务时，请运行 `pnpm run test:build`。它在 `tmp/` 下创建独立的项目副本，串行运行需要更改示例内容和配置的测试，并在结束后清理副本。直接运行单个 `test-*-build.ts` 脚本会临时改写当前目录中的数据和构建产物，请在独立副本内调试这些脚本。
 
 界面改动还需检查手机和桌面、浅色和深色模式。测试使用模拟凭证，请勿将真实 Token、个人数据或本机开发记录提交到仓库。
 

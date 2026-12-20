@@ -1,3 +1,4 @@
+import { normalizePostDate } from '../../shared/post-date'
 import {
   Component,
   HostListener,
@@ -475,11 +476,13 @@ export class EditorPage implements OnInit, OnDestroy {
     if (slug !== oldSlug && this.store.posts().some((p) => p.slug === slug)) {
       return this.toast.error(`slug「${slug}」已存在`)
     }
+    const date = normalizePostDate(this.date.trim() || now())
+    if (!date) return this.toast.error('请输入有效日期，如 2026-07-07 17:03')
     const meta: PostMeta = {
       encrypted: this.encrypted || undefined,
       slug,
       title: this.title.trim(),
-      date: this.date.trim() || now(),
+      date,
       category: this.category.trim() || undefined,
       tags: this.tags
         .split(/[,，]/)

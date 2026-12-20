@@ -11,6 +11,8 @@ import {
 } from '../../shared/original-novels'
 import {
   DEFAULT_READER_SETTINGS,
+  computeOverallProgress,
+  readingIndex,
   NOVEL_PROGRESS_KEY,
   NOVEL_READER_SETTINGS_KEY,
   isChapterDirectory,
@@ -102,6 +104,11 @@ export class NovelService {
         return {
           ...entry,
           ...(preview?.updatedAt ? { updatedAt: preview.updatedAt } : {}),
+          chapterIds: preview?.chapterIds ?? prev?.chapterIds,
+          skippedPreviewCount: preview
+            ? preview.skippedPreviewCount
+            : prev?.skippedPreviewCount,
+          latestChapter: preview ? preview.latestChapter : prev?.latestChapter,
           words: preview?.words ?? prev?.words ?? 0,
           chapterCount: preview?.chapterCount ?? prev?.chapterCount ?? 0,
           chunkCount: preview?.chunkCount ?? prev?.chunkCount ?? 0,
@@ -112,6 +119,17 @@ export class NovelService {
 
   /** 前台书库可见小说（排除 hidden） */
   readonly novels = computed(() => this.allNovels().filter((n) => !n.hidden))
+  private readonly bySlug = computed(
+    () => new Map(this.allNovels().map((b) => [b.slug, b])),
+  )
+  private readonly byFile = computed(
+    () =>
+      new Map(
+        Object.values(this.progressMap())
+          .filter((p) => p.bookFile)
+          .map((p) => [p.bookFile, p]),
+      ),
+  )
 
   readonly categories = computed(() => {
     const counts = new Map<string, number>()
@@ -146,17 +164,14 @@ export class NovelService {
 
   /** 当前设备最近阅读记录（用于书库顶部「继续阅读」区） */
   readonly recentNovels = computed<RecentNovelItem[]>(() => {
-    const map = this.progressMap()
-    const bySlug = new Map(this.allNovels().map((n) => [n.slug, n]))
     const list: RecentNovelItem[] = []
-    for (const rec of Object.values(map)) {
-      const novel = bySlug.get(rec.slug)
-      if (!novel) continue
-      const total = Math.max(1, novel.chapterCount)
-      const idx = Math.max(0, Math.min(total - 1, rec.chapterIndex))
-      const percent = Math.max(
-        0,
-        Math.min(100, Math.round(((idx + rec.scrollRatio) / total) * 100)),
+    for (const novel of this.novels()) {
+      const rec = this.getProgress(novel.slug)
+      if (!rec || !novel.chapterCount) continue
+      const percent = computeOverallProgress(
+        rec.chapterIndex,
+        novel.chapterCount,
+        rec.scrollRatio,
       )
       list.push({ novel, progress: rec, percent })
     }
@@ -186,15 +201,56 @@ export class NovelService {
   }
 
   findNovel(slug: string): NovelMeta | undefined {
-    return this.allNovels().find((n) => n.slug === slug)
+    return this.bySlug().get(slug)
   }
 
   getProgress(slug: string): NovelProgressRecord | null {
-    return this.progressMap()[slug] ?? null
+    const book = this.findNovel(slug)
+    const map = this.progressMap()
+    let record = Object.hasOwn(map, slug) ? map[slug] : undefined
+    if (book && (!record || (record.bookFile && record.bookFile !== book.file)))
+      record = this.byFile().get(book.file)
+    if (!record || !book) return record ?? null
+    const index =
+      record.chapterId && book.chapterIds
+        ? book.chapterIds.indexOf(record.chapterId)
+        : book.skippedPreviewCount && !record.skippedPreviewCount
+          ? readingIndex(book, record.chapterIndex)
+          : record.chapterIndex
+    const chapterIndex = Math.min(
+      Math.max(0, book.chapterCount - 1),
+      index < 0 ? record.chapterIndex : index,
+    )
+    const missing = index < 0 || index !== chapterIndex
+    const added =
+      record.chapterCount !== undefined &&
+      record.chapterCount < book.chapterCount
+    const incomplete = missing || chapterIndex + 1 < book.chapterCount || added
+    return {
+      ...record,
+      slug,
+      chapterIndex,
+      scrollRatio: missing ? 0 : record.scrollRatio,
+      status:
+        record.status === 'finished' && incomplete ? 'reading' : record.status,
+    }
   }
 
   getReadingStatus(slug: string): NovelReadingStatus {
-    return this.progressMap()[slug]?.status ?? 'unread'
+    return this.getProgress(slug)?.status ?? 'unread'
+  }
+
+  addedChapters(slug: string) {
+    const record = this.getProgress(slug)
+    if (!record) return 0
+    const count =
+      record.chapterCount ??
+      (this.progressMap()[slug]?.status === 'finished'
+        ? record.chapterIndex + 1
+        : undefined)
+    return count
+      ? Math.max(0, (this.findNovel(slug)?.chapterCount || 0) - count)
+      : 0
   }
 
   saveProgress(
@@ -203,6 +259,7 @@ export class NovelService {
     chapterTitle: string,
     scrollRatio: number,
     chapterCount: number,
+    chapterId?: string,
   ): void {
     const clampedIndex = Math.max(
       0,
@@ -216,21 +273,34 @@ export class NovelService {
     const record: NovelProgressRecord = {
       slug,
       chapterIndex: clampedIndex,
+      chapterId,
+      chapterCount,
+      bookFile: this.findNovel(slug)?.file,
+      skippedPreviewCount: this.findNovel(slug)?.skippedPreviewCount,
       chapterTitle: chapterTitle || `第 ${clampedIndex + 1} 章`,
       scrollRatio: Number(clampedRatio.toFixed(4)),
       updatedAt: new Date().toISOString(),
       status: isFinished ? 'finished' : 'reading',
     }
     const next = { ...this.progressMap(), [slug]: record }
+    if (record.bookFile)
+      for (const [key, item] of Object.entries(next))
+        if (key !== slug && item.bookFile === record.bookFile) delete next[key]
     this.progressMap.set(next)
     this.writeProgressToStorage(next)
   }
 
   clearProgress(slug: string): void {
     const cur = this.progressMap()
-    if (!Object.hasOwn(cur, slug)) return
+    const file = this.findNovel(slug)?.file
     const next = { ...cur }
-    delete next[slug]
+    for (const [key, item] of Object.entries(cur))
+      if (
+        (key === slug && !item.bookFile) ||
+        (file && item.bookFile === file) ||
+        (!file && key === slug)
+      )
+        delete next[key]
     this.progressMap.set(next)
     this.writeProgressToStorage(next)
   }

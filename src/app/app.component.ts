@@ -180,6 +180,10 @@ export class AppComponent {
         toc: this.blog.toc().length > 0,
       },
       { post: this.isPost(), mobile: !this.desktop() },
+    ).filter(
+      (key) =>
+        key !== 'moments' ||
+        this.url().split(/[?#]/)[0].replace(/\/$/, '') !== '/moments',
     )
   })
   readonly leftModules = computed(() =>

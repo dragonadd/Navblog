@@ -18,6 +18,13 @@ import type { NovelFormat } from '../../shared/types'
           referrerpolicy="no-referrer"
           (error)="onImgError()"
         />
+      } @else if (size() === 'sm') {
+        <div
+          class="absolute inset-1 grid place-items-center rounded-lg border border-white/25 px-1 text-center text-[10px] leading-tight font-semibold break-all"
+          [style.color]="palette().ink"
+        >
+          <span class="line-clamp-4">{{ title() }}</span>
+        </div>
       } @else {
         <!-- 书脊立体阴影 -->
         <div
@@ -36,8 +43,6 @@ import type { NovelFormat } from '../../shared/types'
         <!-- 排版文字书皮 -->
         <div
           class="relative flex h-full flex-col justify-between p-4 pl-5"
-          [class.!p-2.5]="size() === 'sm'"
-          [class.!pl-3.5]="size() === 'sm'"
           [style.color]="palette().ink"
         >
           <div class="flex items-center gap-1.5">
@@ -49,8 +54,6 @@ import type { NovelFormat } from '../../shared/types'
           <div class="my-auto py-2">
             <div
               class="novel-cover-title line-clamp-4 font-bold tracking-wide break-words"
-              [class.text-xs]="size() === 'sm'"
-              [class.leading-snug]="size() === 'sm'"
               [class.text-base]="size() === 'md'"
               [class.leading-snug]="size() === 'md'"
               [class.text-xl]="size() === 'lg'"
@@ -66,7 +69,6 @@ import type { NovelFormat } from '../../shared/types'
           </div>
           <div
             class="truncate text-[11px] opacity-80"
-            [class.!text-[10px]]="size() === 'sm'"
             [style.color]="palette().accent"
           >
             {{ author() || '佚名' }}

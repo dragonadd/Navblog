@@ -16,8 +16,8 @@ import { LocalDemoService } from '../services/local-demo.service'
     <div
       class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[220px_minmax(0,1fr)]"
     >
-      <aside class="fuwari-card h-fit p-3 lg:sticky lg:top-[76px]">
-        <div class="flex items-center gap-3 px-2 py-2">
+      <aside class="fuwari-card h-fit p-2 lg:sticky lg:top-[76px] lg:p-3">
+        <div class="hidden items-center gap-3 px-2 py-2 lg:flex">
           @if (!demo.active() && git.user()?.avatar) {
             <img [src]="git.user()!.avatar" class="h-9 w-9 rounded-xl" alt="" />
           } @else {
@@ -40,7 +40,9 @@ import { LocalDemoService } from '../services/local-demo.service'
             </div>
           </div>
         </div>
-        <nav class="mt-2 flex flex-row flex-wrap gap-1 lg:flex-col">
+        <nav
+          class="flex flex-row gap-1 overflow-x-auto whitespace-nowrap lg:mt-2 lg:flex-col"
+        >
           @for (m of menus; track m.url) {
             <a
               class="fuwari-menu-item !text-sm"
@@ -79,15 +81,33 @@ import { LocalDemoService } from '../services/local-demo.service'
       </aside>
       <section class="min-w-0">
         @if (demo.active()) {
-          <div class="fuwari-card mb-4 flex gap-3 p-4 text-sm" role="status">
+          <div class="mb-2 flex gap-2 px-2 text-xs lg:text-sm" role="status">
             <i class="fas fa-laptop fuwari-primary mt-1" aria-hidden="true"></i>
             <div>
               <strong>本地演示模式</strong>
-              <p class="fuwari-muted mt-1 text-xs">
+              <span class="lg:hidden">· 仅保存在此浏览器</span>
+              <p class="fuwari-muted inline text-xs max-lg:hidden">
                 修改仅保存在当前浏览器，不写入项目文件或 Git
                 仓库。保存后点击“查看博客”预览；退出演示恢复原始内容。
               </p>
             </div>
+          </div>
+        }
+        @if (!demo.active() && git.publication()) {
+          <div
+            class="fuwari-card mb-2 flex flex-wrap items-center gap-2 p-3 text-xs"
+            role="status"
+          >
+            {{ git.publication() }}
+            @if (git.canCheck) {
+              <button
+                class="fuwari-btn !text-xs"
+                [disabled]="git.checking()"
+                (click)="git.checkPublication()"
+              >
+                核对站点版本
+              </button>
+            }
           </div>
         }
         <router-outlet />
@@ -126,14 +146,14 @@ export class AdminLayout {
   constructor() {
     this.git.fetchUser()
   }
-  logout() {
+  async logout() {
     if (this.demo.active()) {
+      if (!(await this.router.navigateByUrl('/'))) return
       this.demo.exit()
       this.blog.refreshDemo()
-      this.router.navigateByUrl('/')
       return
     }
-    this.git.logout()
-    this.router.navigateByUrl('/admin/login')
+    // 等编辑页离开保护通过后，由登录页清除登录状态。
+    await this.router.navigateByUrl('/admin/login', { info: 'logout' })
   }
 }

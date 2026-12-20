@@ -1,0 +1,367 @@
+@if (loading()) {
+  <p class="fuwari-card p-5">正在读取章节…</p>
+} @else if (error()) {
+  <div class="fuwari-card p-5" role="alert">
+    {{ error() }} <button class="fuwari-btn" (click)="reload()">重试</button>
+    <a routerLink="/admin/novels">返回书库</a>
+  </div>
+} @else if (book(); as current) {
+  <div
+    class="desk fuwari-card"
+    [class.focused]="focused()"
+    (keydown.escape)="escape()"
+  >
+    <header class="bar">
+      <button class="fuwari-btn" title="目录与草稿" (click)="toggleDrawer()">
+        <i class="fas fa-list-ul"></i>目录
+      </button>
+      <div class="min-w-0 flex-1">
+        <h1 class="truncate font-bold">{{ current.title }}</h1>
+        <p class="fuwari-muted truncate text-xs">
+          {{ current.status || '原创' }} · {{ chapters().length }} 章
+        </p>
+      </div>
+      <button class="fuwari-btn" (click)="openPanel('notes')">
+        <i class="far fa-note-sticky"></i
+        ><span class="hidden sm:inline">笔记</span
+        ><span class="sr-only sm:hidden">作品笔记</span>
+      </button>
+      <button
+        class="fuwari-btn"
+        (click)="openPanel('more')"
+        aria-label="历史、回收站与导出"
+      >
+        <i class="fas fa-ellipsis"></i>
+      </button>
+      <button
+        class="fuwari-btn"
+        (click)="focused.set(!focused()); drawer.set(false)"
+        [title]="focused() ? '退出专注' : '专注写作'"
+        [attr.aria-label]="focused() ? '退出专注' : '专注写作'"
+      >
+        <i [class]="focused() ? 'fas fa-compress' : 'fas fa-expand'"></i>
+      </button>
+    </header>
+    @if (storageError()) {
+      <p class="bg-red-50 p-2 text-xs text-red-800" role="alert">
+        {{ storageError() }}
+      </p>
+    }
+    <div class="space">
+      @if (drawer()) {
+        <button
+          class="scrim"
+          aria-label="收起侧栏"
+          (click)="drawer.set(false)"
+        ></button>
+        <aside class="drawer">
+          <div class="flex items-center gap-1">
+            <button class="fuwari-btn grow" (click)="newChapter()">
+              <i class="fas fa-plus"></i>新章节</button
+            ><button
+              class="fuwari-btn"
+              (click)="drawer.set(false)"
+              aria-label="关闭目录"
+            >
+              <i class="fas fa-xmark"></i>
+            </button>
+          </div>
+          @if (data().drafts.length) {
+            <h2>本机草稿 · {{ data().drafts.length }}</h2>
+            @for (d of data().drafts; track d.key) {
+              <div class="row" [class.active]="activeKey() === d.key">
+                <button class="chapter" (click)="restoreDraft(d)">
+                  {{ d.title || '未命名章节' }}
+                  <small>{{ time(d.saved) }}</small></button
+                ><button class="mini" (click)="discard(d)" title="丢弃草稿">
+                  <i class="far fa-trash-can"></i>
+                </button>
+              </div>
+            }
+          }
+          <h2>
+            {{ demo.active() ? '演示章节' : '已发布' }} ·
+            {{ chapters().length }}
+          </h2>
+          @for (ch of chapters(); track ch.id; let i = $index) {
+            @if (ch.volume && ch.volume !== chapters()[i - 1]?.volume) {
+              <h3 class="mt-2 px-2 text-xs font-bold">{{ ch.volume }}</h3>
+            }
+            <div
+              class="row"
+              draggable="true"
+              (dragstart)="dragged = ch.id"
+              (dragend)="dragged = ''"
+              (dragover)="$event.preventDefault()"
+              (drop)="drop($event, i)"
+              [class.active]="editingId() === ch.id"
+            >
+              <button class="chapter" (click)="editChapter(ch)">
+                <span class="fuwari-muted mr-1 text-xs">{{ i + 1 }}</span
+                >{{ ch.title }}
+              </button>
+              <button
+                class="mini"
+                (click)="menu.set(menu() === ch.id ? '' : ch.id)"
+                [attr.aria-label]="ch.title + ' 的操作'"
+              >
+                <i class="fas fa-ellipsis"></i>
+              </button>
+            </div>
+            @if (menu() === ch.id) {
+              <div class="bar flex-wrap !p-1 text-xs">
+                <button
+                  class="mini"
+                  [disabled]="!i"
+                  (click)="move(ch.id, i - 1)"
+                >
+                  上移</button
+                ><button
+                  class="mini"
+                  [disabled]="i === chapters().length - 1"
+                  (click)="move(ch.id, i + 1)"
+                >
+                  下移
+                </button>
+                <button class="mini" (click)="newChapter(ch.id)">前插</button
+                ><button class="mini text-red-500" (click)="remove(ch, i)">
+                  删除
+                </button>
+              </div>
+            }
+          } @empty {
+            <p class="fuwari-muted px-2 text-xs">第一章从这里开始。</p>
+          }
+          <div class="mt-6 grid gap-2 text-sm">
+            <button class="fuwari-btn" (click)="openPanel('more')">
+              历史 · 回收站 · 导出</button
+            ><a routerLink="/admin/novels" class="fuwari-btn">返回书库</a>
+          </div>
+        </aside>
+      }
+      <section class="writing">
+        <div class="bar actions">
+          <div class="min-w-0 flex-1 text-xs">
+            <strong>{{
+              editingId() ? '修订章节' : before() ? '插入章节' : '新章节'
+            }}</strong>
+            · {{ wordCount() }} 字
+            <p class="fuwari-muted truncate" role="status">{{ stateText() }}</p>
+          </div>
+          <button
+            class="fuwari-btn"
+            (click)="saveDraft(true)"
+            [disabled]="saving() || !dirty()"
+            title="仅保存在此浏览器 (Ctrl+S)"
+          >
+            存草稿
+          </button>
+          <button
+            class="fuwari-btn solid"
+            [disabled]="
+              saving() || !dirty() || !title().trim() || !body().trim()
+            "
+            (click)="save($event)"
+          >
+            {{
+              saving()
+                ? '保存中…'
+                : demo.active()
+                  ? '保存到演示'
+                  : editingId()
+                    ? '发布修改'
+                    : '发布章节'
+            }}
+          </button>
+        </div>
+        <div class="bar fields">
+          <input
+            id="chapter-title"
+            aria-label="章节标题"
+            placeholder="章节标题"
+            [disabled]="saving()"
+            [ngModel]="title()"
+            (ngModelChange)="title.set($event); changed()"
+            class="min-w-0 flex-1 text-lg font-bold outline-none"
+          />
+          <input
+            aria-label="分卷"
+            placeholder="分卷（可选）"
+            class="volume"
+            list="volumes"
+            [disabled]="saving()"
+            [ngModel]="volume()"
+            (ngModelChange)="volume.set($event); changed()"
+          />
+          <datalist id="volumes">
+            @for (v of volumes(); track v) {
+              <option [value]="v"></option>
+            }
+          </datalist>
+        </div>
+        <div class="bar tools">
+          @for (tool of tools; track tool.label) {
+            <button
+              class="mini w-9"
+              [title]="tool.label"
+              [attr.aria-label]="tool.label"
+              [disabled]="saving() || viewMode() === 'preview'"
+              (click)="insert(tool.before, tool.after, tool.sample)"
+            >
+              <i [class]="'fas ' + tool.icon" aria-hidden="true"></i>
+            </button>
+          }
+          <div class="ml-auto flex gap-1">
+            @for (m of modes; track m.id) {
+              @if (m.id !== 'split' || !mobile()) {
+                <button
+                  class="mini"
+                  [class.active]="viewMode() === m.id"
+                  [attr.aria-pressed]="viewMode() === m.id"
+                  (click)="mode.set(m.id)"
+                >
+                  {{ m.label }}
+                </button>
+              }
+            }
+          </div>
+        </div>
+        <div class="sheets" [class.split]="viewMode() === 'split'">
+          @if (viewMode() !== 'preview') {
+            <textarea
+              #editor
+              id="chapter-body"
+              aria-label="章节正文"
+              placeholder="写下这一章的第一句话…"
+              [disabled]="saving()"
+              [ngModel]="body()"
+              (ngModelChange)="body.set($event); changed()"
+            ></textarea>
+          }
+          @if (viewMode() !== 'edit') {
+            <section class="preview" aria-label="章节阅读预览">
+              <h3 class="mb-4 text-xl font-bold">
+                {{ title() || '未命名章节' }}
+              </h3>
+              <div
+                class="prose-blog novel-markdown"
+                [innerHTML]="preview()"
+              ></div>
+              @if (!body().trim()) {
+                <p class="fuwari-muted text-sm">正文会在这里实时预览。</p>
+              }
+            </section>
+          }
+        </div>
+      </section>
+      @if (panel()) {
+        <button
+          class="scrim !block"
+          (click)="closePanel()"
+          aria-label="收起面板"
+        ></button>
+        <aside class="panel">
+          <header class="mb-3 flex items-center justify-between">
+            <strong>{{ panel() === 'notes' ? '作品笔记' : '作品工具' }}</strong
+            ><button
+              class="fuwari-btn"
+              (click)="closePanel()"
+              aria-label="关闭面板"
+            >
+              <i class="fas fa-xmark"></i>
+            </button>
+          </header>
+          @if (panel() === 'notes') {
+            <p class="fuwari-muted mb-3 text-xs">
+              仅此浏览器保存，未加密。不会随章节发布。
+            </p>
+            <div class="mb-2 flex gap-1">
+              @for (name of noteNames; track name) {
+                <button
+                  class="mini"
+                  [class.active]="note() === name"
+                  (click)="switchNote(name)"
+                >
+                  {{ name }}
+                </button>
+              }
+            </div>
+            <textarea
+              class="fuwari-input min-h-52 flex-1 resize-none !leading-7"
+              [attr.aria-label]="note()"
+              [ngModel]="noteText()"
+              (ngModelChange)="noteText.set($event); noteChanged()"
+            ></textarea>
+            <button class="fuwari-btn mt-2" (click)="saveNote()">
+              {{ noteDirty() ? '保存笔记' : '已在本机保存' }}
+            </button>
+            <button class="fuwari-btn mt-2" (click)="backup()">
+              备份本机写作资料
+            </button>
+          } @else {
+            <h2>导出整本 · {{ chapters().length }} 章</h2>
+            <div class="flex gap-1">
+              @for (f of exports; track f) {
+                <button
+                  class="fuwari-btn"
+                  [disabled]="!chapters().length"
+                  (click)="downloadBook(f)"
+                >
+                  {{ f === 'md' ? 'Markdown' : f.toUpperCase() }}
+                </button>
+              }
+            </div>
+            <p class="fuwari-muted mt-2 text-xs">
+              导出已保存的章节。草稿和笔记仅在本机，可另行备份。
+            </p>
+            <button class="fuwari-btn mt-2" (click)="backup()">
+              备份本机写作资料
+            </button>
+            <h2>当前章节 · 本机历史</h2>
+            @for (d of history(); track $index) {
+              <button
+                class="row !block w-full text-left"
+                (click)="restoreDraft(d, true)"
+              >
+                {{ d.title || '无标题' }} · {{ time(d.saved) }}
+                <small>恢复为草稿</small>
+              </button>
+            } @empty {
+              <p class="fuwari-muted text-sm">暂无早期版本</p>
+            }
+            <h2>本机回收站 · {{ data().trash.length }}</h2>
+            @for (t of data().trash; track $index) {
+              <div class="row">
+                <span class="min-w-0 flex-1 truncate">{{
+                  t.chapter.title
+                }}</span
+                ><button class="mini" (click)="recover(t)">恢复</button
+                ><button class="mini" (click)="forget(t)">清除</button>
+              </div>
+            } @empty {
+              <p class="fuwari-muted text-sm">暂无删除的章节</p>
+            }
+            <h2>原稿位置</h2>
+            <p class="fuwari-muted break-all text-xs">
+              data/novels/{{ current.file
+              }}{{ chapterFile() ? '/' + chapterFile() : '' }}
+            </p>
+            @if (!isChapterDirectory(current.file)) {
+              <p class="text-xs">
+                旧版 JSON 可在本机运行 pnpm run migrate-novels 查看迁移计划。
+              </p>
+            }
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button class="fuwari-btn" (click)="reload()">重新读取</button
+              ><a
+                class="fuwari-btn"
+                [routerLink]="['/admin/novels/edit', slug()]"
+                >作品资料</a
+              >
+            </div>
+          }
+        </aside>
+      }
+    </div>
+  </div>
+}

@@ -90,6 +90,37 @@ export class GitService {
   readonly token = signal<string>(this.readToken())
   readonly user = signal<{ name: string; avatar: string } | null>(null)
   readonly busy = signal(false)
+  readonly publication = signal('')
+  readonly checking = signal(false)
+  private publishedCommit = ''
+  async checkPublication() {
+    if (!this.publishedCommit || this.demo.active() || this.checking()) return
+    const expected = this.publishedCommit
+    this.checking.set(true)
+    try {
+      const res = await fetch(this.blog.url('build.json'), {
+        cache: 'no-store',
+      })
+      if (!res.ok) throw new Error()
+      const data = await res.json()
+      if (expected === this.publishedCommit)
+        this.publication.set(
+          !data.commit
+            ? '站点未提供构建版本，暂时无法核实'
+            : data.commit === expected
+              ? '已核实当前站点正在使用这次提交'
+              : '站点版本与这次提交不同，请查看托管平台构建记录',
+        )
+    } catch {
+      if (expected === this.publishedCommit)
+        this.publication.set('暂时无法获取站点版本，请稍后重试')
+    } finally {
+      this.checking.set(false)
+    }
+  }
+  get canCheck() {
+    return !!this.publishedCommit
+  }
   private loginVersion = 0
 
   private readToken(): string {
@@ -243,6 +274,8 @@ export class GitService {
   }
 
   logout() {
+    this.publication.set('')
+    this.publishedCommit = ''
     ++this.loginVersion
     try {
       sessionStorage.removeItem(this.sessionKey)
@@ -449,6 +482,7 @@ export class GitService {
     }
     this.busy.set(true)
     try {
+      let sha: string | undefined
       const single = changes.length === 1 ? changes[0] : null
       const canUseContentsApi =
         r.provider === 'github' &&
@@ -464,7 +498,7 @@ export class GitService {
           throw new Error('无法获取文件 SHA，请重新读取后重试')
         if (c.content === null && !old)
           throw new Error('文件已移除，请刷新状态')
-        await this.request(
+        const result = await this.request(
           c.content === null ? 'DELETE' : 'PUT',
           `/repos/${r.owner}/${r.repo}/contents/${c.path.split('/').map(encodeURIComponent).join('/')}`,
           {
@@ -477,12 +511,21 @@ export class GitService {
           },
           r,
         )
+        sha = result?.commit?.sha
       } else if (r.provider === 'github')
-        await this.commitGitHub(changes, message, r)
+        sha = await this.commitGitHub(changes, message, r)
       else if (r.provider === 'gitlab')
-        await this.commitGitLab(changes, message, r)
+        sha = await this.commitGitLab(changes, message, r)
       else await this.commitGitee(changes, message, r)
-      if (r === this.repo) this.triggerDeploy()
+      if (r === this.repo) {
+        this.publishedCommit = sha || ''
+        this.publication.set(
+          sha
+            ? '已提交 ' + sha.slice(0, 7) + '，等待站点更新'
+            : '已提交，请到托管平台查看构建进度',
+        )
+        this.triggerDeploy()
+      }
     } finally {
       this.busy.set(false)
     }
@@ -555,6 +598,7 @@ export class GitService {
       { sha: commit.sha, force: false },
       r,
     )
+    return commit.sha
   }
 
   private async commitGitLab(
@@ -591,12 +635,13 @@ export class GitService {
       })
     }
     if (!actions.length) return
-    await this.request(
+    const result = await this.request(
       'POST',
       `/projects/${this.projectPath(r)}/repository/commits`,
       { branch: r.branch, commit_message: message, actions },
       r,
     )
+    return result?.id
   }
 
   private async commitGitee(

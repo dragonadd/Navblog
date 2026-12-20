@@ -1,3 +1,9 @@
+import {
+  postDate,
+  newestFirst,
+  archiveMonth,
+  normalizePostDate,
+} from '../src/shared/post-date'
 // 构建后处理：为每篇文章及列表页生成静态 HTML（SEO），并生成 sitemap / RSS / 404 等
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,6 +38,20 @@ const visibleNovels = allNovels.filter((n) => !n.hidden)
 const published = all.filter((p) => !p.meta.draft)
 const posts = published.filter((p) => !p.meta.hidden)
 const dist = PATHS.dist
+const commit =
+  process.env['GITHUB_SHA'] ||
+  process.env['CI_COMMIT_SHA'] ||
+  process.env['CF_PAGES_COMMIT_SHA'] ||
+  process.env['VERCEL_GIT_COMMIT_SHA'] ||
+  process.env['COMMIT_REF'] ||
+  ''
+fs.writeFileSync(
+  path.join(dist, 'build.json'),
+  JSON.stringify({
+    commit: /^[0-9a-f]{40,64}$/i.test(commit) ? commit : '',
+    builtAt: new Date().toISOString(),
+  }),
+)
 const auth = readAuth()
 if (auth) {
   ensureDir(path.join(dist, 'data'))
@@ -50,11 +70,7 @@ const abs = (p: string) =>
     ? siteRoot + p.replace(/^\//, '')
     : config.baseHref + p.replace(/^\//, '')
 const enc = (s: string) => encodeURIComponent(s)
-const fmtDate = (d?: string) => (d || '').slice(0, 10)
-const toDate = (d?: string) => {
-  const t = new Date((d || '').replace(' ', 'T'))
-  return isNaN(t.getTime()) ? new Date() : t
-}
+const fmtDate = (d?: string) => normalizePostDate(d).slice(0, 10)
 
 interface PageOptions {
   route: string // 相对路径，例如 posts/hello/
@@ -175,8 +191,8 @@ for (const { meta, body } of published) {
     '@context': 'https://schema.org',
     '@type': 'BlogPosting',
     headline: meta.title,
-    datePublished: toDate(meta.date).toISOString(),
-    dateModified: toDate(meta.updated || meta.date).toISOString(),
+    datePublished: postDate(meta.date)?.toISOString(),
+    dateModified: postDate(meta.updated || meta.date)?.toISOString(),
     author: { '@type': 'Person', name: settings.author },
     image: meta.cover || undefined,
     description: meta.summary,
@@ -225,7 +241,9 @@ for (const { meta, body } of published) {
       body: content,
       extraHead: [
         meta.hidden ? '<meta name="robots" content="noindex" />' : '',
-        `<meta property="article:published_time" content="${toDate(meta.date).toISOString()}" />`,
+        postDate(meta.date)
+          ? `<meta property="article:published_time" content="${postDate(meta.date)?.toISOString()}" />`
+          : '',
         ...meta.tags.map(
           (t) => `<meta property="article:tag" content="${escapeHtml(t)}" />`,
         ),
@@ -256,10 +274,8 @@ for (let i = 2; i <= totalPages; i++) {
   )
 }
 const months = new Map<string, PostMeta[]>()
-for (const meta of [...metas].sort((a, b) => b.date.localeCompare(a.date))) {
-  const month = /^\d{4}-\d{2}/.test(meta.date)
-    ? meta.date.slice(0, 7)
-    : 'unknown'
+for (const meta of [...metas].sort(newestFirst)) {
+  const month = archiveMonth(meta.date)
   months.set(month, [...(months.get(month) || []), meta])
 }
 write(
@@ -429,22 +445,25 @@ if (siteRoot) {
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
       .map(
         (u) =>
-          `  <url><loc>${escapeHtml(u.loc)}</loc>${u.lastmod ? `<lastmod>${toDate(u.lastmod).toISOString()}</lastmod>` : ''}</url>`,
+          `  <url><loc>${escapeHtml(u.loc)}</loc>${postDate(u.lastmod) ? `<lastmod>${postDate(u.lastmod)?.toISOString()}</lastmod>` : ''}</url>`,
       )
       .join('\n')}\n</urlset>\n`,
   )
 }
-const rssItems = posts.slice(0, 20).map(({ meta, body }) => {
-  const url = abs(`posts/${enc(meta.slug)}/`)
-  return `    <item>
+const rssItems = [...posts]
+  .sort((a, b) => newestFirst(a.meta, b.meta))
+  .slice(0, 20)
+  .map(({ meta, body }) => {
+    const url = abs(`posts/${enc(meta.slug)}/`)
+    return `    <item>
       <title>${escapeHtml(meta.title)}</title>
       <link>${escapeHtml(url)}</link>
       <guid>${escapeHtml(url)}</guid>
-      <pubDate>${toDate(meta.date).toUTCString()}</pubDate>
+      ${postDate(meta.date) ? '<pubDate>' + postDate(meta.date)?.toUTCString() + '</pubDate>' : ''}
       ${meta.category ? `<category>${escapeHtml(meta.category)}</category>` : ''}
       <description><![CDATA[${rssContent(meta, body, settings.rssFullContent !== false).replace(/]]>/g, ']]&gt;')}]]></description>
     </item>`
-})
+  })
 if (settings.rssEnable !== false)
   fs.writeFileSync(
     path.join(dist, 'rss.xml'),

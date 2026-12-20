@@ -18,7 +18,12 @@ import { LocalDemoService } from '../services/local-demo.service'
             >共 {{ store.posts().length }} 篇</span
           >
         </h1>
-        <div class="ml-auto flex gap-2">
+        <div class="ml-auto flex flex-wrap gap-2">
+          @if (!demo.active()) {
+            <button class="fuwari-btn" [disabled]="loading()" (click)="audit()">
+              校验索引
+            </button>
+          }
           <input
             class="fuwari-input !w-56"
             placeholder="筛选标题/分类/标签"
@@ -170,6 +175,18 @@ export class AdminPostsPage {
       await this.store.loadIndex()
     } catch (e: any) {
       this.toast.error('读取仓库失败：' + e.message)
+    } finally {
+      this.loading.set(false)
+    }
+  }
+
+  async audit() {
+    this.loading.set(true)
+    try {
+      const result = await this.store.auditIndex((message) => confirm(message))
+      if (result) this.toast.success(result)
+    } catch (err: any) {
+      this.toast.error(err.message)
     } finally {
       this.loading.set(false)
     }

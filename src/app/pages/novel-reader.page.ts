@@ -18,6 +18,8 @@ import {
   READER_FONTS,
   READER_THEMES,
   computeOverallProgress,
+  readingIndex,
+  sourceChapterNumber,
   type NovelReaderFont,
   type NovelReaderTheme,
 } from '../../shared/novels'
@@ -131,6 +133,9 @@ import type {
                 class="novel-reader-muted mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
               >
                 <span>{{ bookTitle() }}</span>
+                @if (ch.volume) {
+                  <span>{{ ch.volume }}</span>
+                }
                 @if (bookAuthor()) {
                   <span>{{ bookAuthor() }}</span>
                 }
@@ -388,7 +393,12 @@ import type {
                 [class.novel-reader-toc-active]="item.index === currentIndex()"
                 (click)="jumpToChapter(item.index)"
               >
-                <span class="min-w-0 truncate">{{ item.title }}</span>
+                <span class="min-w-0 truncate">
+                  @if (item.volume) {
+                    <small>{{ item.volume }} · </small>
+                  }
+                  {{ item.title }}</span
+                >
                 <span class="novel-reader-muted shrink-0 text-[11px]">
                   {{ item.words }}字
                 </span>
@@ -649,7 +659,8 @@ export class NovelReaderPage {
     if (!q) return ordered
     return ordered.filter(
       (c) =>
-        c.title.toLowerCase().includes(q) || String(c.index + 1).includes(q),
+        [c.volume, c.title].join(' ').toLowerCase().includes(q) ||
+        String(c.index + 1).includes(q),
     )
   })
 
@@ -678,7 +689,7 @@ export class NovelReaderPage {
 
     this.destroyRef.onDestroy(() => {
       this.flushProgressNow()
-      if (this.scrollTimer) clearTimeout(this.scrollTimer)
+      this.loadSeq++
       media?.removeEventListener('change', updateMobile)
       window.removeEventListener('scroll', onScroll)
       document.removeEventListener('visibilitychange', onVisibility)
@@ -696,7 +707,9 @@ export class NovelReaderPage {
   }
 
   private async loadChapterForRoute(slug: string, indexParam?: string) {
+    this.flushProgressNow()
     const seq = ++this.loadSeq
+    this.chapter.set(null)
     this.loading.set(true)
     this.error.set('')
     this.panel.set('none')
@@ -707,6 +720,7 @@ export class NovelReaderPage {
       const saved = this.novelService.getProgress(slug)
       const navState = history.state as { fromTop?: boolean } | null
       const forceTop = !!navState?.fromTop
+      if (forceTop) history.replaceState({ ...navState, fromTop: false }, '')
 
       let targetIdx = 0
       let restoreRatio = 0
@@ -719,7 +733,10 @@ export class NovelReaderPage {
         }
       } else {
         const parsed = Number.parseInt(indexParam, 10)
-        targetIdx = Number.isFinite(parsed) && parsed > 0 ? parsed - 1 : 0
+        targetIdx =
+          Number.isFinite(parsed) && parsed > 0
+            ? readingIndex(this.novelService.findNovel(slug), parsed - 1)
+            : 0
         // 若直接刷新当前阅读章节，则同样恢复段落进度
         if (!forceTop && saved && saved.chapterIndex === targetIdx) {
           restoreRatio = saved.scrollRatio
@@ -743,16 +760,11 @@ export class NovelReaderPage {
 
       // 等待章节正文完成布局后再恢复 scrollRatio，避免被路由置顶覆盖
       this.loading.set(false)
-      this.restoreScrollRatio(restoreRatio, () => {
+      this.restoreScrollRatio(restoreRatio, seq, () => {
         if (seq !== this.loadSeq) return
         this.restoring = false
-        this.novelService.saveProgress(
-          slug,
-          chapter.index,
-          chapter.title,
-          this.measureScrollRatio(),
-          toc.chapters.length,
-        )
+        this.scrollRatio.set(this.measureScrollRatio())
+        this.flushProgressNow()
       })
     } catch (err: any) {
       if (seq !== this.loadSeq) return
@@ -762,9 +774,10 @@ export class NovelReaderPage {
     }
   }
 
-  private restoreScrollRatio(ratio: number, done: () => void) {
+  private restoreScrollRatio(ratio: number, seq: number, done: () => void) {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
+        if (seq !== this.loadSeq) return
         const scrollable = Math.max(
           0,
           document.documentElement.scrollHeight - window.innerHeight,
@@ -775,9 +788,7 @@ export class NovelReaderPage {
           top: targetY,
           behavior: 'instant' as ScrollBehavior,
         })
-        this.scrollRatio.set(this.measureScrollRatio())
-        // 留出微小时间片避免 instant scroll 触发的异步 scroll 事件误写
-        setTimeout(done, 60)
+        done()
       })
     })
   }
@@ -803,17 +814,19 @@ export class NovelReaderPage {
   }
 
   private flushProgressNow() {
+    if (this.scrollTimer) clearTimeout(this.scrollTimer)
+    this.scrollTimer = null
     if (this.restoring || !this.chapter() || !this.toc()) return
     const ch = this.chapter()!
     const toc = this.toc()!
-    const ratio = this.measureScrollRatio()
-    this.scrollRatio.set(ratio)
+    // 路由销毁时正文可能已移除。使用最近一次滚动时采样的位置和该章所属的书。
     this.novelService.saveProgress(
-      this.slug(),
+      toc.meta.slug,
       ch.index,
       ch.title,
-      ratio,
+      this.scrollRatio(),
       toc.chapters.length,
+      ch.id,
     )
   }
 
@@ -835,7 +848,12 @@ export class NovelReaderPage {
     this.panel.set('none')
     this.mobileChromeOpen.set(false)
     this.router.navigate(
-      ['/novels', this.slug(), 'chapter', zeroBasedIndex + 1],
+      [
+        '/novels',
+        this.slug(),
+        'chapter',
+        sourceChapterNumber(this.toc()?.meta, zeroBasedIndex),
+      ],
       {
         state: { fromTop: true },
       },

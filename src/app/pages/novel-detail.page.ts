@@ -13,6 +13,7 @@ import { NovelService } from '../services/novel.service'
 import { NovelCoverComponent } from '../components/novel-cover.component'
 import {
   computeOverallProgress,
+  sourceChapterNumber,
   formatWordCount,
   novelFormatLabel,
 } from '../../shared/novels'
@@ -39,8 +40,8 @@ const PAGE_BUCKET_SIZE = 100
 
         <!-- 书籍详情卡 -->
         <section class="fuwari-card p-5 md:p-7">
-          <div class="flex flex-col gap-6 sm:flex-row">
-            <div class="mx-auto w-40 shrink-0 sm:mx-0 sm:w-44 md:w-48">
+          <div class="flex flex-col gap-4 sm:flex-row">
+            <div class="mx-auto w-28 shrink-0 sm:mx-0 sm:w-44 md:w-48">
               <app-novel-cover
                 [title]="book.title"
                 [author]="book.author"
@@ -59,6 +60,9 @@ const PAGE_BUCKET_SIZE = 100
                 >
                   {{ formatLabel(book.format) }}
                 </span>
+                @if (book.status) {
+                  <span class="fuwari-chip text-xs">{{ book.status }}</span>
+                }
                 @if (book.hidden) {
                   <span class="fuwari-chip !px-2 !py-0.5 text-xs">隐藏</span>
                 }
@@ -126,14 +130,31 @@ const PAGE_BUCKET_SIZE = 100
                     }}%）
                   </a>
                   <a
-                    [routerLink]="['/novels', book.slug, 'chapter', 1]"
+                    [routerLink]="[
+                      '/novels',
+                      book.slug,
+                      'chapter',
+                      sourceNumber(book, 0),
+                    ]"
+                    [state]="{ fromTop: true }"
                     class="fuwari-btn !py-2.5"
                   >
                     <i class="fas fa-redo"></i>从头开始
                   </a>
+                  <button class="fuwari-btn !py-2.5" (click)="clearProgress()">
+                    清除记录
+                  </button>
+                  @if (novelService.addedChapters(book.slug); as count) {
+                    <span class="fuwari-chip">新增 {{ count }} 章</span>
+                  }
                 } @else {
                   <a
-                    [routerLink]="['/novels', book.slug, 'chapter', 1]"
+                    [routerLink]="[
+                      '/novels',
+                      book.slug,
+                      'chapter',
+                      sourceNumber(book, 0),
+                    ]"
                     class="fuwari-btn solid !px-6 !py-2.5"
                   >
                     <i class="fas fa-book-open"></i>开始阅读
@@ -156,45 +177,47 @@ const PAGE_BUCKET_SIZE = 100
                 共 {{ chapters().length }} 章
               </span>
             </h2>
-            <div class="ml-auto flex flex-wrap items-center gap-2">
-              <div class="relative w-48 sm:w-60">
-                <i
-                  class="fas fa-search fuwari-muted pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs"
-                ></i>
-                <input
-                  class="fuwari-input !py-1.5 !pl-8 !text-xs"
-                  type="search"
-                  [ngModel]="tocQuery()"
-                  (ngModelChange)="tocQuery.set($event)"
-                  placeholder="搜索章节名…"
-                  aria-label="搜索章节"
-                />
-              </div>
-              <button
-                type="button"
-                class="fuwari-btn !px-3 !py-1.5 !text-xs"
-                (click)="toggleOrder()"
-                [title]="descending() ? '切换为正序' : '切换为倒序'"
-              >
-                <i
-                  [class]="
-                    descending()
-                      ? 'fas fa-sort-amount-up'
-                      : 'fas fa-sort-amount-down'
-                  "
-                ></i>
-                {{ descending() ? '倒序' : '正序' }}
-              </button>
-              @if (progress() && buckets().length > 1) {
+            @if (chapters().length > 1) {
+              <div class="ml-auto flex flex-wrap items-center gap-2">
+                <div class="relative w-48 sm:w-60">
+                  <i
+                    class="fas fa-search fuwari-muted pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs"
+                  ></i>
+                  <input
+                    class="fuwari-input !py-1.5 !pl-8 !text-xs"
+                    type="search"
+                    [ngModel]="tocQuery()"
+                    (ngModelChange)="tocQuery.set($event)"
+                    placeholder="搜索章节名…"
+                    aria-label="搜索章节"
+                  />
+                </div>
                 <button
                   type="button"
                   class="fuwari-btn !px-3 !py-1.5 !text-xs"
-                  (click)="jumpToCurrentBucket()"
+                  (click)="toggleOrder()"
+                  [title]="descending() ? '切换为正序' : '切换为倒序'"
                 >
-                  <i class="fas fa-location-crosshairs"></i>定位当前章
+                  <i
+                    [class]="
+                      descending()
+                        ? 'fas fa-sort-amount-up'
+                        : 'fas fa-sort-amount-down'
+                    "
+                  ></i>
+                  {{ descending() ? '倒序' : '正序' }}
                 </button>
-              }
-            </div>
+                @if (progress() && buckets().length > 1) {
+                  <button
+                    type="button"
+                    class="fuwari-btn !px-3 !py-1.5 !text-xs"
+                    (click)="jumpToCurrentBucket()"
+                  >
+                    <i class="fas fa-location-crosshairs"></i>定位当前章
+                  </button>
+                }
+              </div>
+            }
           </div>
 
           @if (loading()) {
@@ -235,7 +258,12 @@ const PAGE_BUCKET_SIZE = 100
             >
               @for (ch of displayedChapters(); track ch.index) {
                 <a
-                  [routerLink]="['/novels', book.slug, 'chapter', ch.index + 1]"
+                  [routerLink]="[
+                    '/novels',
+                    book.slug,
+                    'chapter',
+                    sourceNumber(book, ch.index),
+                  ]"
                   class="flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition"
                   [class.border-[var(--fuwari-primary)]]="
                     isCurrentChapter(ch.index)
@@ -258,6 +286,9 @@ const PAGE_BUCKET_SIZE = 100
                   "
                 >
                   <span class="min-w-0 truncate">
+                    @if (ch.volume) {
+                      <span class="fuwari-muted">{{ ch.volume }} · </span>
+                    }
                     {{ ch.title }}
                   </span>
                   <span class="shrink-0 text-[11px] opacity-75">
@@ -299,10 +330,15 @@ const PAGE_BUCKET_SIZE = 100
 })
 export class NovelDetailPage {
   private blog = inject(BlogService)
-  private novelService = inject(NovelService)
+  readonly novelService = inject(NovelService)
+  clearProgress() {
+    if (confirm('清除这本书在本机的阅读记录？'))
+      this.novelService.clearProgress(this.slug())
+  }
 
   readonly slug = input.required<string>()
   readonly formatWords = formatWordCount
+  readonly sourceNumber = sourceChapterNumber
   readonly formatLabel = novelFormatLabel
 
   readonly toc = signal<NovelToc | null>(null)
@@ -356,7 +392,7 @@ export class NovelDetailPage {
     if (q) {
       return list.filter(
         (ch) =>
-          ch.title.toLowerCase().includes(q) ||
+          [ch.volume, ch.title].join(' ').toLowerCase().includes(q) ||
           String(ch.index + 1).includes(q),
       )
     }

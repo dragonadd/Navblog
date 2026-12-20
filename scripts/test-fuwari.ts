@@ -11,7 +11,8 @@ import {
 } from '../src/shared/frontmatter'
 import { ThemeService } from '../src/app/services/theme.service'
 import { BlogService } from '../src/app/services/blog.service'
-import { PATHS, readPostFiles } from './lib'
+import { PATHS, readPostFiles, readSettings, escapeHtml } from './lib'
+import { archiveMonth, newestFirst } from '../src/shared/post-date'
 
 test('旧设置获得默认值，关闭选项和加载模式保留，封面宽度受限', () => {
   const original = { title: '旧博客' }
@@ -108,18 +109,33 @@ test('主题色相 0、重置、深浅色 HEX 和固定主题不受旧缓存影�
 
 test('静态归档有对应年月锚点，文章与 RSS 正文仍完整输出', () => {
   const archive = fs.readFileSync(`${PATHS.dist}/archive/index.html`, 'utf8')
-  const rss = fs.readFileSync(`${PATHS.dist}/rss.xml`, 'utf8')
-  for (const { meta } of readPostFiles().filter((p) => !p.meta.draft)) {
-    const month = /^\d{4}-\d{2}/.test(meta.date)
-      ? meta.date.slice(0, 7)
-      : 'unknown'
-    assert.ok(archive.includes(`id="archive-${month}"`))
+  const feed = readSettings().rssEnable !== false
+  const rss = feed ? fs.readFileSync(`${PATHS.dist}/rss.xml`, 'utf8') : ''
+  const published = readPostFiles()
+    .map((p) => p.meta)
+    .filter((m) => !m.draft)
+  const latest = published
+    .filter((m) => !m.hidden)
+    .sort(newestFirst)
+    .slice(0, 20)
+  for (const meta of published) {
+    const month = archiveMonth(meta.date)
+    if (!meta.hidden) assert.ok(archive.includes(`id="archive-${month}"`))
     const html = fs.readFileSync(
       `${PATHS.dist}/posts/${meta.slug}/index.html`,
       'utf8',
     )
     assert.ok(html.includes('id="prerender"'))
     assert.ok(html.includes('class="prose-blog"'))
-    assert.ok(rss.includes('<title>' + meta.title + '</title>'))
+    if (feed) {
+      const link = '/posts/' + encodeURIComponent(meta.slug) + '/'
+      assert.equal(
+        rss.includes(link + '</guid>'),
+        latest.includes(meta),
+        meta.slug,
+      )
+      if (latest.includes(meta))
+        assert.ok(rss.includes('<title>' + escapeHtml(meta.title) + '</title>'))
+    }
   }
 })

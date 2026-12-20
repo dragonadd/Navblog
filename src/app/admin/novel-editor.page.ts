@@ -333,6 +333,22 @@ import type { NovelFormat, NovelIndexEntry } from '../../shared/types'
                   </p>
                 </div>
                 <div class="md:col-span-2">
+                  @if (creationMode() === 'original') {
+                    <label class="fuwari-label" for="novel-status"
+                      >创作状态</label
+                    >
+                    <select
+                      class="fuwari-input mb-4"
+                      id="novel-status"
+                      name="status"
+                      [(ngModel)]="status"
+                    >
+                      <option value="">不显示</option>
+                      <option>连载中</option>
+                      <option>已完结</option>
+                      <option>暂停更新</option>
+                    </select>
+                  }
                   <label class="flex cursor-pointer items-center gap-2 text-sm">
                     <input
                       type="checkbox"
@@ -407,6 +423,7 @@ export class AdminNovelEditorPage implements OnInit {
   description = ''
   cover = ''
   hidden = false
+  status: NovelIndexEntry['status'] | '' = '连载中'
   slugTouched = false
 
   private originalSlug = ''
@@ -451,6 +468,7 @@ export class AdminNovelEditorPage implements OnInit {
         this.tagsText = (found.tags || []).join(', ')
         this.description = found.description || ''
         this.cover = found.cover || ''
+        this.status = found.status || ''
         this.hidden = !!found.hidden
         this.fileName.set(found.file)
         this.format.set(found.format)
@@ -570,6 +588,7 @@ export class AdminNovelEditorPage implements OnInit {
       slug: this.slug.trim(),
       file: targetFile,
       format: targetFmt,
+      ...(original && this.status ? { status: this.status } : {}),
       title: this.title.trim(),
       tags: this.tagsText
         .split(/[,，]/)

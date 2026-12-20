@@ -81,6 +81,7 @@ export const THEME_DEFAULTS: Partial<BlogSettings> = {
   menuTags: true,
   menuMoments: true,
   menuNovels: true,
+  homeOriginal: true,
   menuAbout: true,
   menuSearch: true,
 }
@@ -143,9 +144,7 @@ export function availableSidebarModules(
   ).map(({ key }) => key)
   if (!context.post) return modules
   if (context.mobile)
-    return modules.filter((key) =>
-      ['latestPosts', 'blogInfo'].includes(key),
-    )
+    return modules.filter((key) => ['latestPosts', 'blogInfo'].includes(key))
   return modules.filter((key) => sidebarModuleSide(settings, key) === 'right')
 }
 
@@ -241,6 +240,7 @@ export function normalizeThemeSettings<T extends Partial<BlogSettings>>(
     'menuTags',
     'menuMoments',
     'menuNovels',
+    'homeOriginal',
     'menuAbout',
     'menuSearch',
   ] as const) {

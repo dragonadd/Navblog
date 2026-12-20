@@ -1,3 +1,4 @@
+import { SiteSearch } from '../services/site-search.service'
 import {
   Component,
   ElementRef,
@@ -191,15 +192,33 @@ import { ThemeService } from '../services/theme.service'
                 class="fuwari-input"
                 name="q"
                 [(ngModel)]="keyword"
-                placeholder="搜索文章标题、摘要、标签…"
+                placeholder="搜索文章、小说、章节、碎碎念…"
                 autocomplete="off"
               />
               <button class="fuwari-btn solid" type="submit">
                 <i class="fas fa-search"></i>
               </button>
             </form>
-            @if (quickResults().length) {
+            @if (quickResults().length || extraResults().length) {
               <div class="mt-2 max-h-72 overflow-y-auto">
+                @for (hit of extraResults(); track $index) {
+                  <a
+                    class="block rounded-lg px-3 py-2 text-sm hover:bg-[var(--fuwari-primary-soft)]"
+                    [routerLink]="hit.route"
+                    [fragment]="hit.fragment"
+                    (click)="searchOpen.set(false)"
+                  >
+                    <div class="truncate font-semibold">
+                      <span class="fuwari-muted mr-2 text-xs">{{
+                        hit.kind
+                      }}</span
+                      >{{ hit.title }}
+                    </div>
+                    <p class="fuwari-muted truncate text-xs">
+                      {{ hit.detail }}
+                    </p>
+                  </a>
+                }
                 @for (p of quickResults(); track p.slug) {
                   <a
                     [routerLink]="['/posts', p.slug]"
@@ -216,7 +235,9 @@ import { ThemeService } from '../services/theme.service'
                 }
               </div>
             } @else if (keyword.trim()) {
-              <div class="fuwari-muted mt-3 px-1 text-sm">没有找到相关文章</div>
+              <div class="fuwari-muted mt-3 px-1 text-sm">
+                {{ search?.notice() || '没有找到相关内容' }}
+              </div>
             }
           </div>
         }
@@ -433,8 +454,13 @@ export class HeaderComponent {
   }
   set keyword(v: string) {
     this.kw.set(v)
+    if (v.trim()) void this.search?.load()
   }
 
+  readonly search = inject(SiteSearch, { optional: true })
+  readonly extraResults = computed(
+    () => this.search?.find(this.kw()).slice(0, 4) || [],
+  )
   readonly quickResults = computed(() =>
     this.blog.searchPosts(this.kw()).slice(0, 8),
   )

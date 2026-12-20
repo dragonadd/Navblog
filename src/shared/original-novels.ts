@@ -65,7 +65,16 @@ export function normalizeOriginalChapter(raw: unknown): OriginalNovelChapter {
     !Number.isFinite(Date.parse(updatedAt))
   )
     throw new Error('章节发布时间无效')
-  return { id, title, markdown: body, publishedAt, updatedAt }
+  const volume =
+    typeof chapter['volume'] === 'string' ? chapter['volume'].trim() : ''
+  return {
+    id,
+    title,
+    markdown: body,
+    publishedAt,
+    updatedAt,
+    ...(volume ? { volume } : {}),
+  }
 }
 
 export interface ChapterFile {
@@ -93,6 +102,7 @@ export function stringifyOriginalNovelChapter(
     {
       id: chapter.id,
       order,
+      ...(chapter.volume ? { volume: chapter.volume } : {}),
       title: chapter.title,
       publishedAt: chapter.publishedAt,
       updatedAt: chapter.updatedAt,
@@ -168,6 +178,8 @@ export function buildOriginalNovel(
   const { tocChapters, chunks, totalWords } = buildNovelChunks(
     source.chapters.map((chapter) => ({
       title: chapter.title,
+      id: chapter.id,
+      volume: chapter.volume,
       paragraphs: htmlToParagraphs(renderNovelMarkdown(chapter.markdown)),
       markdown: chapter.markdown,
     })),
@@ -178,7 +190,18 @@ export function buildOriginalNovel(
     if (!updatedAt || Date.parse(chapter.updatedAt) > Date.parse(updatedAt))
       updatedAt = chapter.updatedAt
   }
+  const last = source.chapters.at(-1)
   const meta: NovelMeta = {
+    chapterIds: tocChapters.map((c) => c.id!),
+    ...(last
+      ? {
+          latestChapter: {
+            index: tocChapters.length - 1,
+            title: last.title,
+            updatedAt: last.updatedAt,
+          },
+        }
+      : {}),
     ...entry,
     ...(updatedAt ? { updatedAt } : {}),
     words: totalWords,

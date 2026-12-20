@@ -58,6 +58,54 @@ function setup(repo = 'https://github.com/dragonadd/Navblog', branch = 'main') {
   return { injector, git, local, session }
 }
 
+test('核对站点版本只在构建号相同时确认上线，未提供或无法读取时如实提示', async (t) => {
+  const s = setup(),
+    sha = 'a'.repeat(40)
+  let build = response({ commit: '' })
+  const checks: RequestInit[] = []
+  t.mock.method(globalThis, 'fetch', async (url, options: RequestInit = {}) => {
+    if (String(url) === 'https://site.example/build.json') {
+      checks.push(options)
+      return build
+    }
+    assert.equal(
+      new URL(String(url)).pathname,
+      '/repos/dragonadd/Navblog/contents/data/new.md',
+    )
+    if (options.method === 'PUT') return response({ commit: { sha } })
+    return response({ message: 'Not Found' }, 404)
+  })
+  try {
+    assert.equal(s.git.canCheck, false)
+    await s.git.commit(
+      [{ path: 'data/new.md', content: '正文', expectedSha: null }],
+      'test',
+    )
+    assert.equal(s.git.canCheck, true)
+    assert.match(s.git.publication(), /等待/)
+    await s.git.checkPublication()
+    assert.match(s.git.publication(), /未提供/)
+    build = response({ commit: 'b'.repeat(40) })
+    await s.git.checkPublication()
+    assert.match(s.git.publication(), /不同/)
+    build = response({}, 503)
+    await s.git.checkPublication()
+    assert.match(s.git.publication(), /无法获取/)
+    build = response({ commit: sha })
+    await s.git.checkPublication()
+    assert.match(s.git.publication(), /已核实/)
+    assert.equal(checks.length, 4)
+    for (const opts of checks) {
+      assert.ok(!new Headers(opts.headers).has('Authorization'))
+      assert.equal(opts.cache, 'no-store')
+    }
+    s.git.logout()
+    assert.equal(s.git.canCheck, false)
+  } finally {
+    s.injector.destroy()
+  }
+})
+
 test('GitHub 长篇目录可经父目录和 Git tree 读取，截断时停止', async (t) => {
   const s = setup()
   const dir = 'data/novels/long/chapters'

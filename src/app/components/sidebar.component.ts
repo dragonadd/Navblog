@@ -1,3 +1,4 @@
+import { newestFirst } from '../../shared/post-date'
 import { Component, computed, inject, input } from '@angular/core'
 import { RouterLink } from '@angular/router'
 import { BlogService } from '../services/blog.service'
@@ -10,12 +11,7 @@ import { formatMomentDate } from '../../shared/moments'
 
 @Component({
   selector: 'app-sidebar',
-  imports: [
-    RouterLink,
-    TocComponent,
-    AnnouncementComponent,
-    BlogInfoComponent,
-  ],
+  imports: [RouterLink, TocComponent, AnnouncementComponent, BlogInfoComponent],
   template: `
     <div class="flex flex-col gap-4">
       @if (has('toc') && articleTocVisible(settings()) && blog.toc().length) {
@@ -56,7 +52,8 @@ import { formatMomentDate } from '../../shared/moments'
                 <a
                   class="fuwari-social-btn"
                   [href]="blog.url(s.url)"
-                  [title]="s.label"
+                  [title]="s.label || s.url"
+                  [attr.aria-label]="s.label || s.url"
                   target="_blank"
                   rel="noopener"
                 >
@@ -80,7 +77,7 @@ import { formatMomentDate } from '../../shared/moments'
             <div class="text-lg font-bold">
               {{ blog.publishedPosts().length }}
             </div>
-            <div class="fuwari-muted text-xs">文章</div>
+            <div class="fuwari-muted text-xs">文章总数</div>
           </a>
           <a
             routerLink="/categories"
@@ -194,9 +191,18 @@ export class SidebarComponent {
     return this.modules().includes(key)
   }
   readonly social = computed(() => {
-    if (this.settings().rssEnable !== false) return this.settings().social
+    const social = this.settings().social.filter((s) => {
+      const value = s.url?.trim()
+      return (
+        !!value &&
+        /^(?:https?:\/\/|mailto:|tel:|\/|\.\.?\/|[^\s:]*[./][^\s]+$)/i.test(
+          value,
+        )
+      )
+    })
+    if (this.settings().rssEnable !== false) return social
     const rss = new URL(this.blog.url('rss.xml'))
-    return this.settings().social.filter((s) => {
+    return social.filter((s) => {
       try {
         const url = new URL(this.blog.url(s.url), document.baseURI)
         return url.origin !== rss.origin || url.pathname !== rss.pathname
@@ -208,7 +214,7 @@ export class SidebarComponent {
   readonly latest = computed(() =>
     [...this.blog.posts()]
       .filter((p) => !p.draft && !p.hidden)
-      .sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0))
+      .sort(newestFirst)
       .slice(0, 3),
   )
   readonly momentDate = formatMomentDate

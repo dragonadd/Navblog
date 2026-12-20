@@ -1,3 +1,4 @@
+import { archiveMonth } from '../../shared/post-date'
 import { Component, inject, input, signal } from '@angular/core'
 import { RouterLink } from '@angular/router'
 import { HighlightComponent } from './highlight.component'
@@ -125,9 +126,7 @@ export class PostListComponent {
   readonly showCover = input(true)
   readonly query = input('')
   archiveAnchor(date: string) {
-    return /^\d{4}-\d{2}/.test(date)
-      ? 'archive-' + date.slice(0, 7)
-      : 'archive-unknown'
+    return 'archive-' + archiveMonth(date)
   }
   readonly failedImages = signal<Record<string, string>>({})
   cover(p: PostMeta) {

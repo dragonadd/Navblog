@@ -15,6 +15,8 @@ import { normalizeMoment, parseMoments } from '../../shared/moments'
 import {
   MAX_NOVEL_FILE_BYTES,
   buildNovelChunks,
+  countPlainWords,
+  htmlToParagraphs,
   makeNovelSlug,
   isChapterDirectory,
   isOriginalNovelFileName,
@@ -30,6 +32,7 @@ import {
   chapterFileName,
   isChapterFile,
   normalizeOriginalChapter,
+  renderNovelMarkdown,
   parseChapterFiles,
   parseOriginalNovel,
   stringifyOriginalNovelChapter,
@@ -207,6 +210,88 @@ export class AdminStore {
     this.loaded.set(true)
   }
 
+  /** 显式重建。只写索引，二次列目录以发现扫描期间或确认前的改动。 */
+  async auditIndex(accept: (summary: string) => boolean) {
+    if (this.demo?.active())
+      throw new Error('演示副本不包含完整仓库，请在正式后台校验')
+    const initial = await this.git.getFile(PATH_INDEX)
+    const list = async () =>
+      (await this.git.listDir('data/posts'))
+        .filter((e) => e.type === 'file' && e.name.endsWith('.md'))
+        .map(({ name, sha }) => ({ name, sha }))
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    const entries = await list()
+    if (
+      !entries.length ||
+      entries.some(
+        (e) =>
+          !e.sha ||
+          !e.name.slice(0, -3) ||
+          /[/\\\u0000-\u001f]/.test(e.name) ||
+          ['.', '..'].includes(e.name.slice(0, -3)),
+      ) ||
+      new Set(entries.map((e) => e.name)).size !== entries.length
+    )
+      throw new Error('文章目录为空、不完整或文件名无效，已停止同步')
+    const items: PostMeta[] = []
+    for (let i = 0; i < entries.length; i += 5) {
+      items.push(
+        ...(await Promise.all(
+          entries.slice(i, i + 5).map(async ({ name, sha }) => {
+            const file = await this.git.getFile('data/posts/' + name)
+            if (!file || file.sha !== sha)
+              throw new Error('文章已修改，请重新校验')
+            const { data, body } = parseFrontMatter(file.content)
+            return normalizeMeta(data, name.slice(0, -3), body)
+          }),
+        )),
+      )
+    }
+    const next = sortPosts(items)
+    const content = JSON.stringify(next, null, 2) + '\n'
+    if (content === initial?.content.replace(/\r\n/g, '\n')) {
+      this.posts.set(next)
+      return '已核对 ' + items.length + ' 篇文章，索引一致'
+    }
+    let notice = '原索引缺失或格式错误。'
+    try {
+      const old: PostMeta[] = JSON.parse(initial?.content || '')
+      const removed = old.filter((p) => !items.some((m) => m.slug === p.slug))
+      notice =
+        '原有 ' +
+        old.length +
+        ' 条，移除 ' +
+        removed.length +
+        ' 条失效索引。' +
+        removed
+          .slice(0, 5)
+          .map((p) => p.slug)
+          .join('、')
+    } catch {
+      /* 允许显式修复损坏的索引 */
+    }
+    if (
+      !accept(
+        notice +
+          '\n按仓库中的 ' +
+          items.length +
+          ' 篇 Markdown 重建并提交 data/posts.json？原稿保持不变。',
+      )
+    )
+      return ''
+    if (
+      this.demo?.active() ||
+      JSON.stringify(entries) !== JSON.stringify(await list())
+    )
+      throw new Error('文章目录有变化，请重新校验')
+    await this.git.commit(
+      [await this.change(PATH_INDEX, content, initial?.content ?? null)],
+      'rebuild post index',
+    )
+    this.posts.set(next)
+    return '文章索引已提交，等待站点构建'
+  }
+
   private async readIndex() {
     const f = await this.git.getFile(PATH_INDEX)
     let items: PostMeta[] = []
@@ -264,8 +349,8 @@ export class AdminStore {
       ? await encryptPostBody(body, password!)
       : body
     const md = stringifyPost(meta, storedBody)
-    const { data } = parseFrontMatter(md)
-    const full = normalizeMeta(data, meta.slug, storedBody)
+    const parsed = parseFrontMatter(md)
+    const full = normalizeMeta(parsed.data, meta.slug, parsed.body)
     const { file: indexFile, items: latest } = await this.readIndex()
     const list = latest.filter(
       (p) => p.slug !== meta.slug && p.slug !== oldSlug,
@@ -713,13 +798,24 @@ export class AdminStore {
     return { directory, files, chapters: parseChapterFiles(files) }
   }
 
+  private readonly chapterWords = new WeakMap<OriginalNovelChapter, number>()
   private rememberChapters(entry: NovelIndexEntry, folder: ChapterFolder) {
     const source = { version: 1 as const, chapters: folder.chapters }
-    const { words, chapterCount, updatedAt } = buildOriginalNovel(
-      entry,
-      source,
-    ).meta
-    const stats = { words, chapterCount, updatedAt }
+    let words = 0,
+      updatedAt = entry.updatedAt
+    for (const chapter of folder.chapters) {
+      let count = this.chapterWords.get(chapter)
+      if (count === undefined) {
+        count = countPlainWords(
+          htmlToParagraphs(renderNovelMarkdown(chapter.markdown)).join(' '),
+        )
+        this.chapterWords.set(chapter, count)
+      }
+      words += count
+      if (!updatedAt || Date.parse(chapter.updatedAt) > Date.parse(updatedAt))
+        updatedAt = chapter.updatedAt
+    }
+    const stats = { words, chapterCount: folder.chapters.length, updatedAt }
     this.chapterStats.set(entry.file, stats)
     this.novels.update((items) =>
       sortNovels(
@@ -751,6 +847,24 @@ export class AdminStore {
     }
   }
 
+  private availableChapterFile(
+    files: ChapterFile[],
+    order: number,
+    chapter: OriginalNovelChapter,
+  ) {
+    const name = chapterFileName(order, chapter.title)
+    const names = new Set(files.map((f) => f.name.normalize().toLowerCase()))
+    const candidate = names.has(name.normalize().toLowerCase())
+      ? name.slice(0, -3) + '-' + chapter.id + '.md'
+      : name
+    if (
+      !isChapterFile(candidate) ||
+      names.has(candidate.normalize().toLowerCase())
+    )
+      throw new Error('章节文件名冲突，请核对目录后重试')
+    return candidate
+  }
+
   private async prepareChapterChange(
     snapshot: ChapterFolder,
     chapter: OriginalNovelChapter,
@@ -771,7 +885,8 @@ export class AdminStore {
     )
       throw new Error('章节目录已被修改，请重新读取后发布，当前输入已保留')
     const order = previous?.order ?? (current.chapters.at(-1)?.order || 0) + 1
-    const name = previous?.file ?? chapterFileName(order, chapter.title)
+    const name =
+      previous?.file ?? this.availableChapterFile(current.files, order, chapter)
     const original = current.files.find((file) => file.name === name)
     if (
       !Number.isSafeInteger(order) ||
@@ -790,7 +905,11 @@ export class AdminStore {
     const next: ChapterFolder = {
       directory: current.directory,
       files,
-      chapters: parseChapterFiles(files),
+      chapters: previous
+        ? current.chapters.map((c) =>
+            c.id === chapter.id ? { ...chapter, file: name, order } : c,
+          )
+        : [...current.chapters, { ...chapter, file: name, order }],
     }
     const demo = this.demo?.active() ? this.demo : null
     const expected =
@@ -814,7 +933,7 @@ export class AdminStore {
 
   async saveNovelChapter(
     slug: string,
-    value: { id?: string; title: string; markdown: string },
+    value: { id?: string; title: string; markdown: string; volume?: string },
     expectedSource: NovelRevision,
   ) {
     const indexFile = await this.git.getFile(PATH_NOVELS)
@@ -841,11 +960,14 @@ export class AdminStore {
     if (value.id && !previous) throw new Error('章节不存在，请刷新后重试')
     const now = new Date().toISOString()
     const chapter = normalizeOriginalChapter({
+      volume: previous?.volume,
       ...value,
       id: previous?.id || crypto.randomUUID(),
       publishedAt: previous?.publishedAt || now,
       updatedAt: now,
     })
+    if (!previous && source.chapters.some((c) => c.id === chapter.id))
+      throw new Error('章节 ID 已存在，请重新发布')
     let changes: FileChange[]
     let revision: NovelRevision
     if (typeof expectedSource === 'string') {
@@ -896,6 +1018,135 @@ export class AdminStore {
       source: parseOriginalNovel(revision),
       sourceText: revision,
     }
+  }
+
+  /** 目录变更必须以整个最新目录为基准，避免移动时覆盖其他窗口对邻章的编辑。 */
+  async arrangeChapters(
+    slug: string,
+    revision: NovelRevision,
+    action:
+      | { kind: 'move'; id: string; to: number }
+      | { kind: 'delete'; id: string }
+      | {
+          kind: 'insert'
+          to: number
+          value: Pick<OriginalNovelChapter, 'title' | 'markdown' | 'volume'>
+          restore?: { id: string; publishedAt: string }
+        },
+  ) {
+    const index = await this.git.getFile(PATH_NOVELS)
+    const { entries } = this.novelIndex(index?.content)
+    const entry = entries.find((n) => n.slug === slug)
+    if (
+      !entry ||
+      entry.format !== 'original' ||
+      (typeof revision === 'string'
+        ? isChapterDirectory(entry.file)
+        : entry.file !== revision.directory)
+    )
+      throw new Error('作品或目录已更改，请重新读取')
+    const chapters: OriginalNovelChapter[] =
+      typeof revision === 'string'
+        ? parseOriginalNovel(revision).chapters
+        : [...revision.chapters]
+    const now = new Date().toISOString()
+    let added: OriginalNovelChapter | undefined
+    if (action.kind === 'insert') {
+      added = normalizeOriginalChapter({
+        ...action.value,
+        id: action.restore?.id || crypto.randomUUID(),
+        publishedAt: action.restore?.publishedAt || now,
+        updatedAt: now,
+      })
+      if (chapters.some((c) => c.id === added!.id))
+        throw new Error('此章节已存在，请重新读取')
+      chapters.splice(action.to, 0, added)
+    } else {
+      const ix = chapters.findIndex((c) => c.id === action.id)
+      if (ix < 0) throw new Error('未找到章节')
+      const [chapter] = chapters.splice(ix, 1)
+      if (action.kind === 'move') chapters.splice(action.to, 0, chapter)
+    }
+    const changes: FileChange[] = []
+    let next: NovelRevision
+    if (typeof revision !== 'string') {
+      const folder = revision
+      const current = await this.readChapterFolder(folder.directory, folder)
+      const originals = new Map(folder.files.map((f) => [f.name, f.content]))
+      if (
+        current.files.length !== originals.size ||
+        current.files.some((f) => originals.get(f.name) !== f.content)
+      )
+        throw new Error('章节已被其他窗口修改，请重新读取')
+      const prefix = novelFilePath(folder.directory) + '/'
+      const byId = new Map(folder.chapters.map((c) => [c.id, c]))
+      const files = chapters.map((c, i) => {
+        const orig = byId.get(c.id)
+        const order = i + 1
+        const name =
+          orig?.file ?? this.availableChapterFile(folder.files, order, c)
+        if (orig) {
+          const content = originals.get(name)!
+          if (orig.order === order || action.kind === 'delete')
+            return { name, content }
+          // 移动章节只改序号，保留手工维护的 YAML、换行、正文和注释。
+          const headerEnd =
+            content.length - parseFrontMatter(content).body.length
+          const updated =
+            content
+              .slice(0, headerEnd)
+              .replace(/^(?:order:[ \t]*)\d+(?=[ \t]*(?:#.*)?\r?$)/m, (line) =>
+                line.replace(/\d+$/, String(order)),
+              ) + content.slice(headerEnd)
+          if (updated === content)
+            throw new Error('请将章节文件头的 order 独立写在一行再排序')
+          return { name, content: updated }
+        }
+        return { name, content: stringifyOriginalNovelChapter(c, order) }
+      })
+      const parsed = parseChapterFiles(files)
+      if (parsed.some((c, i) => c.id !== chapters[i].id))
+        throw new Error('无法确定目录顺序，请检查章节元数据')
+      next = { directory: folder.directory, files, chapters: parsed }
+      const desired = new Map(files.map((f) => [f.name, f.content]))
+      const demo = this.demo?.active() ? this.demo : null
+      if (!files.length && !(await this.git.getFile(prefix + '.gitkeep')))
+        changes.push(await this.change(prefix + '.gitkeep', '', null))
+      for (const name of new Set([...originals.keys(), ...desired.keys()])) {
+        const before =
+          demo && demo.read(prefix + name) === undefined
+            ? null
+            : (originals.get(name) ?? null)
+        const after = desired.get(name) ?? null
+        if (before !== after)
+          changes.push(await this.change(prefix + name, after, before))
+      }
+    } else {
+      next = JSON.stringify({ version: 1, chapters }, null, 2) + '\n'
+      changes.push(await this.change(novelFilePath(entry.file), next, revision))
+    }
+    const updated = entries.map((e) =>
+      e.slug === slug ? { ...e, updatedAt: now } : e,
+    )
+    changes.push(
+      await this.change(
+        PATH_NOVELS,
+        JSON.stringify(sortNovels(updated), null, 2) + '\n',
+        index?.content ?? null,
+      ),
+    )
+    await this.git.commit(
+      changes,
+      action.kind + ' novel chapter: ' + entry.title,
+    )
+    this.novelService?.clearContentCache?.()
+    if (typeof next !== 'string')
+      return {
+        added,
+        ...this.rememberChapters({ ...entry, updatedAt: now }, next),
+      }
+    await this.readNovels()
+    return { added, source: parseOriginalNovel(next), sourceText: next }
   }
 
   async deleteNovel(slug: string) {

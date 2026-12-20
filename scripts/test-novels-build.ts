@@ -76,13 +76,8 @@ try {
   fs.writeFileSync(path.join(PATHS.novelsDir, overrideFile), overrideChapters, 'utf8')
   createdFiles.push(overrideFile)
 
-  // 3. 若用户提供了真实小说 D:\google\最强剑神系统.epub，同步纳入真实整本构建验收
-  const realEpubSrc = 'D:\\google\\最强剑神系统.epub'
-  const hasRealEpub = fs.existsSync(realEpubSrc)
-  if (hasRealEpub) {
-    fs.copyFileSync(realEpubSrc, path.join(PATHS.novelsDir, '最强剑神系统.epub'))
-    createdFiles.push('最强剑神系统.epub')
-  }
+  // 仅使用测试目录里已有的 EPUB，不读写工作区以外的书籍。
+  const hasRealEpub = existingFiles.has('最强剑神系统.epub')
 
   fs.writeFileSync(
     PATHS.novelsIndex,
@@ -154,10 +149,16 @@ try {
   if (hasRealEpub) {
     const epubMeta = generatedNovels.find((n) => n.file === '最强剑神系统.epub')
     assert.ok(epubMeta)
-    assert.equal(epubMeta.chapterCount, 1287)
+    assert.equal(epubMeta.skippedPreviewCount, 12)
+    assert.equal(epubMeta.chapterCount, 1275)
+    assert.equal(epubMeta.chapterCount + epubMeta.skippedPreviewCount, 1287)
     const epubDir = path.join(distNovelsContent, epubMeta.slug)
     const epubFiles = fs.readdirSync(epubDir)
     assert.ok(epubFiles.includes('toc.json'))
+    const epubToc = JSON.parse(fs.readFileSync(path.join(epubDir, 'toc.json'), 'utf8'))
+    assert.match(epubToc.chapters[0].title, /^第一章 /)
+    assert.match(epubToc.chapters.at(-1).title, /^第一千二百四十七章 /)
+    assert.equal(epubToc.chapters.filter((c: any) => c.title === '第六百七十五章 动身').length, 2)
     assert.ok(epubFiles.length <= 60, `长篇小说分片文件数应控制在几十个以内，实际 ${epubFiles.length}`)
   }
 

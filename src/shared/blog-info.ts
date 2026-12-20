@@ -1,3 +1,4 @@
+import { normalizePostDate } from './post-date'
 import type { BlogSettings, Moment, PostMeta } from './types'
 
 function calendarDay(value: string): number | null {
@@ -39,6 +40,7 @@ export function normalizeBlogInfoSettings(settings: Partial<BlogSettings>) {
 }
 
 function contentTime(value: string): number | null {
+  value = normalizePostDate(value)
   const match =
     /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?)?$/.exec(
       value,

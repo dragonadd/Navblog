@@ -132,7 +132,7 @@ test('总开关关闭时跳过无效来源和自定义文字，不读取缓存�
 test('隐藏标题保留正文和出处，关闭再启用仍复用当天缓存', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => jsonResponse({ hitokoto: '保留正文', from: '作品', from_who: '作者' }))
   const service = new HitokotoService()
-  const config = settings({ hitokotoSources: 'hitokoto', hitokotoShowTitle: false })
+  const config = settings({ hitokotoSources: 'hitokoto', hitokotoShowTitle: false, hitokotoShowFrom: true })
   const first = await service.getDaily(config)
   assert.equal(first.parts[0].text, '保留正文')
   assert.equal(first.parts[0].from, '作品')

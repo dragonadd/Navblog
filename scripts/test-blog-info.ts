@@ -236,6 +236,11 @@ test('夏令时和访客时区不会把两个日历日误算为一天', () => {
 })
 
 test('最后活动取文章与碎碎念发布和更新时间中的最新实际时间', () => {
+  assert.equal(
+    readInfo({}, [post('legacy', '2026-7-7 12:30')], [], new Date(2026, 10, 13))
+      ?.lastActivity,
+    new Date(2026, 6, 7, 12, 30).toISOString(),
+  )
   const posts = [
     post('post', '2026-11-10T00:00:00Z', { updated: '2026-11-09T00:00:00Z' }),
   ]

@@ -22,6 +22,10 @@ export const NOVEL_READER_SETTINGS_KEY = 'navblog:novels:reader:v1'
 export type NovelReadingStatus = 'unread' | 'reading' | 'finished'
 
 export interface NovelProgressRecord {
+  skippedPreviewCount?: number
+  chapterId?: string
+  chapterCount?: number
+  bookFile?: string
   slug: string
   chapterIndex: number
   chapterTitle: string
@@ -349,6 +353,13 @@ export function normalizeNovelIndexEntry(raw: unknown): NovelIndexEntry {
     title,
     tags,
   }
+  if (
+    original &&
+    (item['status'] === '连载中' ||
+      item['status'] === '已完结' ||
+      item['status'] === '暂停更新')
+  )
+    entry.status = item['status']
   if (author) entry.author = author
   if (category) entry.category = category
   if (description) entry.description = description
@@ -443,6 +454,8 @@ export function isChapterHeading(line: string): boolean {
 }
 
 export interface RawChapter {
+  id?: string
+  volume?: string
   title: string
   paragraphs: string[]
   markdown?: string
@@ -697,6 +710,8 @@ export function buildNovelChunks(
     const offset = currentChapters.length
     currentChapters.push({
       index: chapterIndex,
+      ...(raw.id ? { id: raw.id } : {}),
+      ...(raw.volume ? { volume: raw.volume } : {}),
       title,
       words,
       paragraphs,
@@ -707,6 +722,8 @@ export function buildNovelChunks(
 
     tocChapters.push({
       index: chapterIndex,
+      ...(raw.id ? { id: raw.id } : {}),
+      ...(raw.volume ? { volume: raw.volume } : {}),
       title,
       words,
       chunk: chunkName,
@@ -716,6 +733,21 @@ export function buildNovelChunks(
   flushChunk()
 
   return { tocChapters, chunks, totalWords }
+}
+
+/** 章节直链沿用导入时的原始序号。目录与阅读器只展示去重后的序号。 */
+export function sourceChapterNumber(
+  book: NovelMeta | undefined,
+  index: number,
+) {
+  return index + 1 + (book?.skippedPreviewCount || 0)
+}
+
+export function readingIndex(book: NovelMeta | undefined, sourceIndex: number) {
+  if (!book?.skippedPreviewCount) return sourceIndex
+  return sourceIndex < book.skippedPreviewCount
+    ? book.chapterCount - 1 - sourceIndex
+    : sourceIndex - book.skippedPreviewCount
 }
 
 /** 计算整本书的阅读进度百分比 (0..100) */
@@ -728,7 +760,8 @@ export function computeOverallProgress(
   const idx = Math.max(0, Math.min(chapterCount - 1, Math.floor(chapterIndex)))
   const ratio = Math.max(0, Math.min(1, Number(scrollRatio) || 0))
   const raw = ((idx + ratio) / chapterCount) * 100
-  return Math.max(0, Math.min(100, Math.round(raw)))
+  if (raw > 0 && raw < 1) return Math.max(0.01, Number(raw.toFixed(2)))
+  return Math.max(0, Math.min(raw < 100 ? 99 : 100, Math.round(raw)))
 }
 
 export function clamp(value: number, min: number, max: number): number {
@@ -807,7 +840,27 @@ export function normalizeProgressRecord(
     rawStatus === 'unread'
       ? rawStatus
       : 'reading'
-  return { slug, chapterIndex, chapterTitle, scrollRatio, updatedAt, status }
+  return {
+    slug,
+    chapterIndex,
+    chapterTitle,
+    scrollRatio,
+    updatedAt,
+    status,
+    ...(typeof r['chapterId'] === 'string' && r['chapterId']
+      ? { chapterId: r['chapterId'] }
+      : {}),
+    ...(typeof r['bookFile'] === 'string' && r['bookFile']
+      ? { bookFile: r['bookFile'] }
+      : {}),
+    ...(Number.isSafeInteger(r['chapterCount']) && Number(r['chapterCount']) > 0
+      ? { chapterCount: Number(r['chapterCount']) }
+      : {}),
+    ...(Number.isSafeInteger(r['skippedPreviewCount']) &&
+    Number(r['skippedPreviewCount']) > 0
+      ? { skippedPreviewCount: Number(r['skippedPreviewCount']) }
+      : {}),
+  }
 }
 
 export function normalizeProgressMap(

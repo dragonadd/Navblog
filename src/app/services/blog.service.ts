@@ -1,3 +1,4 @@
+import { normalizePostDate } from '../../shared/post-date'
 import { Injectable, computed, inject, signal } from '@angular/core'
 import {
   normalizeThemeSettings,
@@ -156,5 +157,5 @@ export class BlogService {
 }
 
 export function formatDate(date?: string): string {
-  return (date || '').slice(0, 10)
+  return normalizePostDate(date).slice(0, 10)
 }
