@@ -356,20 +356,27 @@ export class GitService {
     }
     try {
       if (r.provider === 'gitlab') {
-        const d = await this.request<any[]>(
-          'GET',
-          `/projects/${this.projectPath(r)}/repository/tree?path=${encodeURIComponent(clean)}&ref=${encodeURIComponent(r.branch)}&per_page=100`,
-          undefined,
-          r,
-        )
-        if (!Array.isArray(d)) return []
-        return d.map((item) => ({
-          name: String(item.name || ''),
-          path: String(item.path || ''),
-          sha: String(item.id || ''),
-          size: 0,
-          type: item.type === 'tree' ? 'dir' : 'file',
-        }))
+        const entries: RepoDirEntry[] = []
+        const url = `/projects/${this.projectPath(r)}/repository/tree?path=${encodeURIComponent(clean)}&ref=${encodeURIComponent(r.branch)}&per_page=100`
+        for (let page = 1; ; page++) {
+          const batch = await this.request<any[]>(
+            'GET',
+            `${url}&page=${page}`,
+            undefined,
+            r,
+          )
+          if (!Array.isArray(batch)) throw new Error('仓库目录响应无效')
+          for (const item of batch) {
+            entries.push({
+              name: String(item.name || ''),
+              path: String(item.path || ''),
+              sha: String(item.id || ''),
+              size: 0,
+              type: item.type === 'tree' ? 'dir' : 'file',
+            })
+          }
+          if (batch.length < 100) return entries
+        }
       }
       const encoded = clean
         ? '/' + clean.split('/').map(encodeURIComponent).join('/')
@@ -381,6 +388,9 @@ export class GitService {
         r,
       )
       if (!Array.isArray(d)) return []
+      // 超过 Contents 接口的 1000 项上限时，改用该目录的非递归 Git tree。
+      if (r.provider === 'github' && d.length >= 1000)
+        return this.listGitHubTree(clean, r)
       return d.map((item) => ({
         name: String(item.name || ''),
         path: String(item.path || ''),
@@ -392,6 +402,38 @@ export class GitService {
       if (e.status === 404) return []
       throw e
     }
+  }
+
+  private async listGitHubTree(
+    dir: string,
+    r: RepoInfo,
+  ): Promise<RepoDirEntry[]> {
+    let ref = r.branch
+    if (dir) {
+      const parts = dir.split('/')
+      const name = parts.pop()
+      const parent = await this.listDir(parts.join('/'), r)
+      const folder = parent.find(
+        (item) => item.type === 'dir' && item.name === name,
+      )
+      if (!folder?.sha) throw new Error('目录已修改，请重新读取')
+      ref = folder.sha
+    }
+    const result = await this.request(
+      'GET',
+      `/repos/${r.owner}/${r.repo}/git/trees/${encodeURIComponent(ref)}`,
+      undefined,
+      r,
+    )
+    if (result.truncated || !Array.isArray(result.tree))
+      throw new Error('仓库目录不完整，已停止读取')
+    return result.tree.map((item: any) => ({
+      name: item.path,
+      path: dir ? `${dir}/${item.path}` : item.path,
+      sha: item.sha,
+      size: Number(item.size || 0),
+      type: item.type === 'tree' ? 'dir' : 'file',
+    }))
   }
 
   /** 一次提交多个文件（GitHub/GitLab 为单次提交，Gitee 逐个提交） */

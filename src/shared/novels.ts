@@ -166,6 +166,27 @@ export function isOriginalNovelFileName(file: string): boolean {
   )
 }
 
+/** 只允许一本书的一层目录，不能把索引当作任意仓库路径使用。 */
+export function isChapterDirectory(file: string): boolean {
+  const parts = file.split('/')
+  return (
+    parts.length === 2 &&
+    parts[1] === 'chapters' &&
+    /^[\p{L}\p{N}_-][\p{L}\p{N}\p{M}_ -]*$/u.test(parts[0]) &&
+    !parts[0].endsWith(' ') &&
+    !/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(parts[0])
+  )
+}
+
+export function chapterDirectory(slug: string): string {
+  const file = `${slug}/chapters`
+  if (!isChapterDirectory(file))
+    throw new Error(
+      '原创小说目录名无效，请使用汉字、字母、数字、短横线或下划线作为 Slug',
+    )
+  return file
+}
+
 /** 从文件名提取书名、作者与格式（支持「书名 - 作者.txt」与「《书名》作者：xxx.txt」） */
 export function parseNovelFilename(fileName: string): {
   title: string
@@ -294,7 +315,11 @@ export function normalizeNovelIndexEntry(raw: unknown): NovelIndexEntry {
     throw new Error(`小说 slug 无效：${slug || '(空)'}`)
   const file = String(item['file'] ?? '').trim()
   const original = item['format'] === 'original'
-  if (original ? !isOriginalNovelFileName(file) : !isValidNovelFileName(file))
+  if (
+    original
+      ? !isOriginalNovelFileName(file) && !isChapterDirectory(file)
+      : !isValidNovelFileName(file)
+  )
     throw new Error(`小说文件名无效或格式不支持：${file || '(空)'}`)
   const inferred = original ? 'original' : novelFormatFromFile(file)!
   const rawFormat = String(item['format'] ?? inferred)
@@ -352,10 +377,13 @@ export function parseNovelIndex(source: string): NovelIndexEntry[] {
   for (const entry of entries) {
     if (slugs.has(entry.slug))
       throw new Error(`小说索引存在重复的 slug：${entry.slug}`)
-    if (files.has(entry.file))
+    const key = isChapterDirectory(entry.file)
+      ? entry.file.normalize().toLowerCase()
+      : entry.file
+    if (files.has(key))
       throw new Error(`小说索引存在重复的文件映射：${entry.file}`)
     slugs.add(entry.slug)
-    files.add(entry.file)
+    files.add(key)
   }
   return sortNovels(entries)
 }

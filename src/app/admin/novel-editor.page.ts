@@ -17,6 +17,7 @@ import { ToastService } from '../services/toast.service'
 import { NovelCoverComponent } from '../components/novel-cover.component'
 import {
   MAX_NOVEL_FILE_BYTES,
+  chapterDirectory,
   makeNovelSlug,
   normalizeNovelCoverUrl,
   novelFormatFromFile,
@@ -108,7 +109,7 @@ import type { NovelFormat, NovelIndexEntry } from '../../shared/types'
               <p class="fuwari-muted mt-3 text-sm">
                 {{
                   creationMode() === 'original'
-                    ? '无需上传整本文件。创建书籍后即可逐章编写 Markdown，保存章节即发布。'
+                    ? '创建后即可逐章写作。每章保存为独立的 Markdown 文件。'
                     : '上传 TXT、EPUB 或 MOBI 文件，自动生成目录与阅读正文。'
                 }}
               </p>
@@ -119,7 +120,7 @@ import type { NovelFormat, NovelIndexEntry } from '../../shared/types'
               <div class="min-w-0 flex-1">
                 <div class="fuwari-section-title">原创小说</div>
                 <p class="fuwari-muted mt-1 text-sm">
-                  在章节管理中逐章编写或修改正文，保存即发布。
+                  在章节管理中逐章编写、预览或修改正文。
                 </p>
               </div>
               <a
@@ -542,11 +543,15 @@ export class AdminNovelEditorPage implements OnInit {
       this.toast.error('请填写 Slug')
       return
     }
-    const targetFile = original
-      ? this.originalFile || `${this.slug.trim()}.novel.json`
-      : file
-        ? file.name
-        : this.fileName()
+    let targetFile: string
+    try {
+      targetFile = original
+        ? this.originalFile || chapterDirectory(this.slug.trim())
+        : file?.name || this.fileName()
+    } catch (err: any) {
+      this.toast.error(err.message)
+      return
+    }
     const targetFmt = original ? 'original' : novelFormatFromFile(targetFile)
     if (!targetFmt) {
       this.toast.error('小说文件格式无效，仅支持 TXT / EPUB / MOBI')

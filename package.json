@@ -26,6 +26,7 @@
   "scripts": {
     "setup": "tsx ./scripts/init.ts",
     "prepare-data": "tsx ./scripts/prepare.ts",
+    "migrate-novels": "tsx ./scripts/migrate-novels.ts",
     "start": "tsx ./scripts/prepare.ts && ng serve --host 0.0.0.0 --port=7002",
     "build": "tsx ./scripts/prepare.ts && ng build && tsx ./scripts/postbuild.ts",
     "build-gh-pages": "pnpm run build",

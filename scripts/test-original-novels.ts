@@ -4,9 +4,15 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { createEnvironmentInjector, signal } from '@angular/core'
+import {
+  ChangeDetectorRef,
+  createEnvironmentInjector,
+  signal,
+} from '@angular/core'
+import { Router } from '@angular/router'
 import { AdminStore } from '../src/app/admin/admin-store.service'
 import { AdminNovelChaptersPage } from '../src/app/admin/novel-chapters.page'
+import { AdminNovelEditorPage } from '../src/app/admin/novel-editor.page'
 import { BlogService } from '../src/app/services/blog.service'
 import { GitService, type FileChange } from '../src/app/services/git.service'
 import { NovelService } from '../src/app/services/novel.service'
@@ -15,12 +21,19 @@ import { ToastService } from '../src/app/services/toast.service'
 import {
   buildOriginalNovel,
   normalizeOriginalChapter,
+  parseChapterFiles,
   parseOriginalNovel,
   renderNovelMarkdown,
+  stringifyOriginalNovelChapter,
 } from '../src/shared/original-novels'
-import { normalizeNovelIndexEntry, parseNovelIndex } from '../src/shared/novels'
+import {
+  chapterDirectory,
+  normalizeNovelIndexEntry,
+  parseNovelIndex,
+} from '../src/shared/novels'
 import type { NovelIndexEntry } from '../src/shared/types'
 import { buildAllNovels, writeBuiltNovels } from './novels'
+import { migrateNovels } from './migrate-novels'
 
 const book: NovelIndexEntry = {
   slug: 'my-story',
@@ -30,6 +43,7 @@ const book: NovelIndexEntry = {
   tags: [],
 }
 const time = '2026-12-18T00:00:00.000Z'
+const folderBook = { ...book, file: chapterDirectory(book.slug) }
 const chapter = {
   id: 'chapter-1',
   title: '第一章 初遇',
@@ -166,18 +180,167 @@ test('正式构建合并原创和导入书籍，保留 Markdown，并支持尚�
   }
 })
 
-function setupStore() {
+test('分章 Markdown 保留中文与 YAML 特殊字符，按 order 排序，拒绝路径越界、重复和错误元信息', () => {
+  assert.equal(chapterDirectory('沐浴睡前灵感'), '沐浴睡前灵感/chapters')
+  for (const file of [
+    '../chapters',
+    'x/y/chapters',
+    '/chapters',
+    'x\\y/chapters',
+    'C:/chapters',
+    'con/chapters',
+    'book/other',
+  ])
+    assert.throws(() => normalizeNovelIndexEntry({ ...book, file }), /文件名/)
+  assert.throws(
+    () =>
+      parseNovelIndex(
+        JSON.stringify([
+          folderBook,
+          { ...folderBook, slug: 'other', file: 'MY-STORY/chapters' },
+        ]),
+      ),
+    /重复/,
+  )
+  const first = {
+    ...chapter,
+    title: '01: "初见" #夜色',
+    markdown: '正文\n\n---\n\n下一段。',
+  }
+  const a = {
+    name: 'B.md',
+    content: stringifyOriginalNovelChapter(first, 3).replace(/\n/g, '\r\n'),
+  }
+  const b = {
+    name: 'A.md',
+    content: stringifyOriginalNovelChapter({ ...chapter, id: 'b' }, 7),
+  }
+  assert.deepEqual(parseChapterFiles([b, a])[0], {
+    ...first,
+    file: 'B.md',
+    order: 3,
+  })
+  for (const order of ['0', '-1', 'abc', 'true', '2.4', ''])
+    assert.throws(
+      () =>
+        parseChapterFiles([
+          { ...b, content: b.content.replace('order: 7', 'order: ' + order) },
+        ]),
+      /order/,
+    )
+  assert.throws(
+    () => parseChapterFiles([a, { ...b, name: '../B.md' }]),
+    /文件名/,
+  )
+  assert.throws(
+    () =>
+      parseChapterFiles([
+        a,
+        { ...b, content: stringifyOriginalNovelChapter(chapter, 7) },
+      ]),
+    /重复章节 ID/,
+  )
+  assert.throws(
+    () =>
+      parseChapterFiles([
+        a,
+        { ...b, content: b.content.replace('order: 7', 'order: 3') },
+      ]),
+    /顺序重复/,
+  )
+})
+
+test('迁移先预览，遇到同名文件不覆盖，保留章节、分片、索引和旧书，空书可以重新构建', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'navblog-migration-'))
+  try {
+    const dir = path.join(root, 'novels'),
+      index = path.join(root, 'novels.json')
+    const empty = { ...book, slug: 'empty', file: 'empty.novel.json' }
+    const original = path.join(dir, book.file),
+      dest = path.join(dir, folderBook.file, '001-第一章-初遇.md')
+    const data = JSON.stringify([{ ...book, note: '保留其他字段' }, empty])
+    const source = JSON.stringify({
+      version: 1,
+      chapters: [
+        chapter,
+        { ...chapter, id: 'chapter-2', title: '第二章 / 归途' },
+      ],
+    })
+    fs.mkdirSync(dir)
+    fs.writeFileSync(index, data)
+    fs.writeFileSync(original, source)
+    fs.writeFileSync(
+      path.join(dir, empty.file),
+      JSON.stringify({ version: 1, chapters: [] }),
+    )
+    const before = await buildAllNovels(dir, index)
+    assert.equal(migrateNovels(dir, index, false), 2)
+    assert.deepEqual(fs.readdirSync(dir).sort(), [empty.file, book.file])
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.writeFileSync(dest, '手动编辑的原稿')
+    assert.throws(() => migrateNovels(dir, index, true), /未覆盖/)
+    assert.equal(fs.readFileSync(dest, 'utf8'), '手动编辑的原稿')
+    assert.equal(fs.readFileSync(index, 'utf8'), data)
+    assert.equal(fs.readFileSync(original, 'utf8'), source)
+    fs.writeFileSync(dest, stringifyOriginalNovelChapter(chapter, 1))
+    assert.equal(migrateNovels(dir, index, true, book.slug), 1)
+    assert.equal(fs.existsSync(original), false)
+    assert.ok(fs.existsSync(path.join(dir, empty.file)))
+    const migrated = JSON.parse(fs.readFileSync(index, 'utf8'))
+    assert.deepEqual(migrated, [{ ...folderBook, note: '保留其他字段' }, empty])
+    const after = await buildAllNovels(dir, index)
+    assert.deepEqual(
+      after.map((b) => b.chunks),
+      before.map((b) => b.chunks),
+    )
+    assert.deepEqual(
+      after.map((b) => b.toc.chapters),
+      before.map((b) => b.toc.chapters),
+    )
+    assert.equal(migrateNovels(dir, index, true), 1)
+    assert.equal(migrateNovels(dir, index, true), 0)
+    assert.ok(fs.existsSync(path.join(dir, 'empty/chapters/.gitkeep')))
+    assert.equal(
+      (await buildAllNovels(dir, index)).find((b) => b.meta.slug === empty.slug)
+        ?.meta.chapterCount,
+      0,
+    )
+    fs.writeFileSync(dest, '缺少元信息')
+    await assert.rejects(buildAllNovels(dir, index), /001-第一章-初遇.md/)
+  } finally {
+    assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir()))
+    assert.ok(path.basename(root).startsWith('navblog-migration-'))
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+function setupStore(novelService?: Partial<NovelService>) {
   const files = new Map<string, string>([['data/novels.json', '[]']])
+  const reads: string[] = []
   const changes: FileChange[][] = []
   const git = {
-    getFile: async (file: string) =>
-      files.has(file)
+    getFile: async (file: string) => {
+      reads.push(file)
+      return files.has(file)
         ? { content: files.get(file)!, sha: 'sha-' + files.get(file)! }
-        : null,
-    listDir: async (dir: string) =>
-      [...files.keys()]
-        .filter((file) => file.startsWith(dir + '/'))
-        .map((file) => ({ name: file.slice(dir.length + 1), type: 'file' })),
+        : null
+    },
+    listDir: async (dir: string) => {
+      const entries = new Map<
+        string,
+        { name: string; type: string; sha: string }
+      >()
+      for (const [path, content] of files) {
+        if (!path.startsWith(dir + '/')) continue
+        const [name, child] = path.slice(dir.length + 1).split('/')
+        entries.set(name, {
+          name,
+          type: child ? 'dir' : 'file',
+          sha: 'sha-' + content,
+        })
+      }
+      return [...entries.values()]
+    },
     commit: async (items: FileChange[]) => {
       for (const item of items)
         if (
@@ -196,12 +359,153 @@ function setupStore() {
     [
       AdminStore,
       { provide: GitService, useValue: git },
+      { provide: NovelService, useValue: novelService || null },
       { provide: BlogService, useValue: { allPosts: signal([]) } },
     ],
     null as any,
   )
-  return { files, changes, injector, store: injector.get(AdminStore) }
+  return { files, reads, changes, injector, store: injector.get(AdminStore) }
 }
+
+test('打开分章书时只复用同名且 Git 版本一致的静态原稿，修改只读写该章', async () => {
+  const dir = 'data/novels/' + folderBook.file + '/'
+  const first = stringifyOriginalNovelChapter(chapter, 1)
+  const second = stringifyOriginalNovelChapter(
+    { ...chapter, id: 'ch-2', markdown: '新章节' },
+    2,
+  )
+  const s = setupStore({
+    allNovels: signal([]),
+    builtChapterFiles: async () => [
+      { name: '001.md', content: first, sha: 'sha-' + first },
+      { name: '002.md', content: '旧内容', sha: 'old-version' },
+    ],
+  })
+  try {
+    s.files.set('data/novels.json', JSON.stringify([folderBook]))
+    s.files.set(dir + '001.md', first)
+    s.files.set(dir + '002.md', second)
+    await s.store.loadNovels()
+    assert.deepEqual(s.reads, ['data/novels.json'])
+    const loaded = await s.store.loadOriginalNovel(book.slug)
+    assert.equal(loaded.source.chapters[1].markdown, '新章节')
+    assert.deepEqual(
+      s.reads.filter((p) => p.endsWith('.md')),
+      [dir + '002.md'],
+    )
+    s.reads.length = 0
+    await s.store.saveNovelChapter(
+      book.slug,
+      { ...chapter, markdown: '改动第一章' },
+      loaded.sourceText,
+    )
+    assert.deepEqual(
+      s.reads.filter((p) => p.endsWith('.md')),
+      [dir + '001.md'],
+    )
+    assert.equal(s.files.get(dir + '002.md'), second)
+  } finally {
+    s.injector.destroy()
+  }
+})
+
+test('新目录仅改动目标章节，跨窗口编辑不同章节可合并，同章和过期追加会拦截，删书保留其他文件', async () => {
+  const s = setupStore()
+  const dir = 'data/novels/' + folderBook.file + '/'
+  try {
+    await s.store.saveNovel(folderBook)
+    assert.equal(s.files.get(dir + '.gitkeep'), '')
+    assert.ok(![...s.files.keys()].some((file) => file.endsWith('.novel.json')))
+    const empty = await s.store.loadOriginalNovel(book.slug)
+    assert.equal(empty.entry.fileExists, true)
+    assert.deepEqual(empty.source.chapters, [])
+    const first = await s.store.saveNovelChapter(
+      book.slug,
+      { title: '夜簿', markdown: chapter.markdown },
+      empty.sourceText,
+    )
+    const second = await s.store.saveNovelChapter(
+      book.slug,
+      { title: '夜簿', markdown: '第二章正文' },
+      first.sourceText,
+    )
+    assert.equal(second.source.chapters.length, 2)
+    await assert.rejects(
+      s.store.saveNovelChapter(
+        book.slug,
+        { title: '并发发布', markdown: '新正文' },
+        first.sourceText,
+      ),
+      /修改/,
+    )
+    const raw2 = s.files.get(dir + '002-夜簿.md')
+    const edited = await s.store.saveNovelChapter(
+      book.slug,
+      { id: first.chapter.id, title: '夜簿 修订', markdown: '第一章修改稿' },
+      second.sourceText,
+    )
+    assert.equal(edited.chapter.publishedAt, first.chapter.publishedAt)
+    assert.deepEqual(
+      s.changes.at(-1)?.map((c) => c.path),
+      [dir + '001-夜簿.md'],
+    )
+    assert.equal(s.files.get(dir + '002-夜簿.md'), raw2)
+    assert.match(s.files.get(dir + '001-夜簿.md')!, /title: 夜簿 修订/)
+    await assert.rejects(
+      s.store.saveNovelChapter(book.slug, first.chapter, second.sourceText),
+      /修改/,
+    )
+    await s.store.saveNovelChapter(
+      book.slug,
+      { ...second.chapter, markdown: '第二章修改稿' },
+      second.sourceText,
+    )
+    const result = await s.store.loadOriginalNovel(book.slug)
+    assert.deepEqual(
+      result.source.chapters.map((c) => c.markdown),
+      ['第一章修改稿', '第二章修改稿'],
+    )
+    assert.equal(result.entry.chapterCount, 2)
+    const name = dir + '001-夜簿.md'
+    s.files.set(
+      name,
+      s.files.get(name)!.replace('order: 1', 'order: 8').replace(/\n/g, '\r\n'),
+    )
+    await assert.rejects(
+      s.store.saveNovelChapter(book.slug, edited.chapter, result.sourceText),
+      /修改/,
+    )
+    const reordered = await s.store.loadOriginalNovel(book.slug)
+    const appended = await s.store.saveNovelChapter(
+      book.slug,
+      { title: '结局', markdown: '终章' },
+      reordered.sourceText,
+    )
+    assert.ok(s.files.has(dir + '009-结局.md'))
+    assert.deepEqual(
+      appended.source.chapters.map((c) => c.id),
+      [second.chapter.id, first.chapter.id, appended.chapter.id],
+    )
+    await s.store.saveNovel(
+      { ...folderBook, slug: 'new-name' },
+      { oldSlug: book.slug, oldFile: folderBook.file },
+    )
+    assert.equal(
+      (await s.store.loadOriginalNovel('new-name')).source.chapters.length,
+      3,
+    )
+    s.files.set(dir + 'notes.txt', '随手笔记')
+    await s.store.deleteNovel('new-name')
+    assert.equal(s.changes.at(-1)?.[0].path, 'data/novels.json')
+    assert.deepEqual(
+      [...s.files.keys()],
+      ['data/novels.json', dir + 'notes.txt'],
+    )
+    await assert.rejects(s.store.saveNovel(folderBook), /目录已存在/)
+  } finally {
+    s.injector.destroy()
+  }
+})
 
 test('后台无需上传即可创建、逐章发布和修改；章节顺序及发布时间不变', async () => {
   const s = setupStore()
@@ -328,7 +632,44 @@ test('整本导入仍要求文件，不开放逐章追加；同名书籍及内�
   }
 })
 
-test('章节编辑页可预览与发布，保存冲突时保留输入并提示未保存修改', async () => {
+test('后台新建原创书籍直接进入分章管理，使用中文目录且不创建整本 JSON', async () => {
+  const s = setupStore()
+  const navigations: string[][] = []
+  const injector = createEnvironmentInjector(
+    [
+      { provide: AdminStore, useValue: s.store },
+      { provide: BlogService, useValue: { setTitle() {} } },
+      { provide: NovelService, useValue: { allNovels: signal([]) } },
+      { provide: LocalDemoService, useValue: { active: signal(false) } },
+      { provide: ChangeDetectorRef, useValue: { markForCheck() {} } },
+      { provide: ToastService, useValue: { success() {}, error: assert.fail } },
+      {
+        provide: Router,
+        useValue: { navigate: (route: string[]) => navigations.push(route) },
+      },
+    ],
+    null!,
+  )
+  try {
+    const page = injector.runInContext(() => new AdminNovelEditorPage())
+    await page.ngOnInit()
+    page.setCreationMode('original')
+    page.title = '沐浴睡前灵感'
+    page.onTitleChange()
+    await page.save(new Event('submit'))
+    assert.deepEqual(navigations, [['/admin/novels', page.title, 'chapters']])
+    assert.deepEqual(
+      [...s.files.keys()],
+      ['data/novels.json', 'data/novels/沐浴睡前灵感/chapters/.gitkeep'],
+    )
+    assert.equal(s.store.novels()[0].file, '沐浴睡前灵感/chapters')
+  } finally {
+    injector.destroy()
+    s.injector.destroy()
+  }
+})
+
+test('章节编辑页显示实际文件名，可预览与发布，同章保存冲突时保留输入并提示未保存修改', async () => {
   const s = setupStore()
   const originals = new Map(
     ['window', 'confirm'].map((name) => [
@@ -361,7 +702,7 @@ test('章节编辑页可预览与发布，保存冲突时保留输入并提示�
     null as any,
   )
   try {
-    await s.store.saveNovel(book)
+    await s.store.saveNovel(folderBook)
     const page = injector.runInContext(() => new AdminNovelChaptersPage())
     ;(page as any).slug = signal(book.slug)
     await page.ngOnInit()
@@ -373,11 +714,15 @@ test('章节编辑页可预览与发布，保存冲突时保留输入并提示�
     await page.save(new Event('submit'))
     assert.equal(page.chapters().length, 1)
     assert.ok(page.editingId())
+    assert.equal(page.chapterFile(), '001-第一章-初遇.md')
+    page.title.set('第一章 修订')
+    await page.save(new Event('submit'))
+    assert.equal(page.chapterFile(), '001-第一章-初遇.md')
     assert.equal(page.dirty(), false)
     const loaded = await s.store.loadOriginalNovel(book.slug)
     await s.store.saveNovelChapter(
       book.slug,
-      { title: '第二章', markdown: '其他窗口发布的章节' },
+      { id: page.editingId(), title: '第一章', markdown: '其他窗口的修改' },
       loaded.sourceText,
     )
     page.body.set('本窗口尚未保存的修订')

@@ -11,7 +11,12 @@ import {
 } from '@angular/core'
 import { FormsModule } from '@angular/forms'
 import { RouterLink } from '@angular/router'
-import { AdminStore, type AdminNovelItem } from './admin-store.service'
+import {
+  AdminStore,
+  type AdminNovelItem,
+  type NovelRevision,
+} from './admin-store.service'
+import { isChapterDirectory } from '../../shared/novels'
 import { BlogService } from '../services/blog.service'
 import { LocalDemoService } from '../services/local-demo.service'
 import { ToastService } from '../services/toast.service'
@@ -29,8 +34,23 @@ import type { OriginalNovelChapter } from '../../shared/types'
             章节管理{{ book() ? ' · ' + book()!.title : '' }}
           </h1>
           <p class="fuwari-muted mt-1 text-xs">
-            按发布顺序阅读；保存章节即发布，后续可继续修改。
+            {{
+              demo.active()
+                ? '演示修改仅保存在当前浏览器，可导出原稿。'
+                : '保存即发布，已发布的章节可以继续修改。'
+            }}
           </p>
+          @if (book(); as current) {
+            <p class="fuwari-muted mt-1 break-all text-xs">
+              @if (isChapterDirectory(current.file)) {
+                每章一个 Markdown 文件 ·
+                <code>data/novels/{{ current.file }}/{{ chapterFile() }}</code>
+              } @else {
+                此书沿用旧版 JSON。在项目目录运行
+                <code>pnpm run migrate-novels</code> 可预览迁移。
+              }
+            </p>
+          }
         </div>
         <a class="fuwari-btn" routerLink="/admin/novels">返回书库管理</a>
         @if (book()) {
@@ -248,7 +268,14 @@ export class AdminNovelChaptersPage implements OnInit {
     { label: '引用', before: '\n> ', after: '\n', sample: '引用文字' },
   ]
   private editor = viewChild<ElementRef<HTMLTextAreaElement>>('editor')
-  private sourceText = ''
+  readonly isChapterDirectory = isChapterDirectory
+  private revision = signal<NovelRevision>('')
+  readonly chapterFile = computed(() => {
+    const source = this.revision()
+    const id = this.editingId()
+    if (!id || typeof source === 'string') return ''
+    return source.chapters.find((chapter) => chapter.id === id)?.file || ''
+  })
   private baseline = signal('\n')
   readonly dirty = computed(
     () => this.title() + '\n' + this.body() !== this.baseline(),
@@ -266,7 +293,7 @@ export class AdminNovelChaptersPage implements OnInit {
       const loaded = await this.store.loadOriginalNovel(this.slug())
       this.book.set(loaded.entry)
       this.chapters.set(loaded.source.chapters)
-      this.sourceText = loaded.sourceText
+      this.revision.set(loaded.sourceText)
       this.setChapter(undefined)
       this.blog.setTitle(`章节管理 - ${loaded.entry.title}`)
     } catch (err: any) {
@@ -337,10 +364,10 @@ export class AdminNovelChaptersPage implements OnInit {
       const saved = await this.store.saveNovelChapter(
         this.slug(),
         { id: this.editingId(), title: this.title(), markdown: this.body() },
-        this.sourceText,
+        this.revision(),
       )
       this.chapters.set(saved.source.chapters)
-      this.sourceText = saved.sourceText
+      this.revision.set(saved.sourceText)
       this.setChapter(saved.chapter)
       this.toast.success(
         this.demo.active()

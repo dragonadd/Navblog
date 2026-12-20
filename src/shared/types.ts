@@ -230,7 +230,7 @@ export interface OriginalNovelSource {
 
 export interface NovelIndexEntry {
   slug: string
-  /** data/novels/ 内的原文件名；原创小说使用 .novel.json 保存逐章 Markdown */
+  /** 相对 data/novels/ 的路径。原创使用 <标识>/chapters，兼容旧版 .novel.json。 */
   file: string
   format: NovelFormat
   title: string

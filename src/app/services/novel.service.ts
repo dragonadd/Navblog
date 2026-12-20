@@ -4,12 +4,17 @@ import { BlogService } from './blog.service'
 import { LocalDemoService } from './local-demo.service'
 import {
   buildOriginalNovel,
+  parseChapterFiles,
   parseOriginalNovel,
+  stringifyOriginalNovelChapter,
+  type MarkdownChapter,
 } from '../../shared/original-novels'
 import {
   DEFAULT_READER_SETTINGS,
   NOVEL_PROGRESS_KEY,
   NOVEL_READER_SETTINGS_KEY,
+  isChapterDirectory,
+  normalizeNovelIndexEntry,
   normalizeProgressMap,
   normalizeReaderSettings,
   parseNovelIndex,
@@ -43,57 +48,66 @@ export class NovelService {
   private readonly tocCache = new Map<string, Promise<NovelToc>>()
   private readonly chunkCache = new Map<string, Promise<NovelChunk>>()
 
+  /** 旧演示索引可能早于当前构建。按文件识别改名，只有明确删除的书才不再补入。 */
+  mergeDemoIndex(entries: NovelIndexEntry[]): NovelIndexEntry[] {
+    if (!this.demo.active()) return entries
+    const slugs = new Set(entries.map((entry) => entry.slug))
+    const byFile = new Map(entries.map((entry, i) => [entry.file, i]))
+    const merged = [...entries]
+    for (const book of this.builtNovels) {
+      if (byFile.has(book.file)) continue
+      const path = `data/novels/${book.file}`
+      if (this.demo.read(path) === null) continue
+      if (isChapterDirectory(book.file)) {
+        if (this.demo.read(`${path}/.gitkeep`) === null) continue
+        // 迁移前保存过的演示索引可能仍指向旧文件。已有本地原稿时优先保留它。
+        const legacy = book.file.replace(/\/chapters$/, '.novel.json')
+        const copy = this.demo.read(`data/novels/${legacy}`)
+        if (copy === null) continue
+        const old = byFile.get(legacy)
+        if (old !== undefined) {
+          if (copy === undefined)
+            merged[old] = { ...entries[old], file: book.file }
+          continue
+        }
+      }
+      if (!slugs.has(book.slug)) merged.push(normalizeNovelIndexEntry(book))
+    }
+    return merged
+  }
+
   /** 全部小说（含隐藏；在本地演示模式下自动与浏览器副本合并） */
   readonly allNovels = computed<NovelMeta[]>(() => {
     this.demo.version?.()
-    const builtBySlug = new Map(this.builtNovels.map((n) => [n.slug, n]))
-    const builtByFile = new Map(this.builtNovels.map((n) => [n.file, n]))
-
     if (!this.demo.active?.()) return this.builtNovels
-
-    const demoIndexRaw = this.demo.read?.('data/novels.json')
-    const demoFiles = this.demo.listPrefix?.('data/novels/') || {}
-
-    const map = new Map<string, NovelMeta>()
-    for (const item of this.builtNovels) {
-      if (demoFiles[`data/novels/${item.file}`] === null) continue
-      map.set(item.slug, item)
+    const raw = this.demo.read('data/novels.json')
+    const builtByFile = new Map(this.builtNovels.map((n) => [n.file, n]))
+    let entries: NovelIndexEntry[] = []
+    try {
+      if (typeof raw === 'string') entries = parseNovelIndex(raw)
+    } catch {
+      // 演示索引损坏时仍可浏览已构建的书籍。
     }
-
-    if (typeof demoIndexRaw === 'string') {
-      try {
-        const entries = parseNovelIndex(demoIndexRaw)
-        const activeFiles = new Set(entries.map((e) => e.file))
-        // 移除已被改名/删除的旧映射
-        for (const [slug, meta] of [...map.entries()]) {
-          if (
-            demoFiles[`data/novels/${meta.file}`] === null ||
-            entries.some((e) => e.file === meta.file && e.slug !== slug) ||
-            (!activeFiles.has(meta.file) &&
-              entries.some((e) => e.slug === slug))
-          ) {
-            map.delete(slug)
-          }
+    return sortNovels(
+      this.mergeDemoIndex(entries).map((entry) => {
+        const prev = builtByFile.get(entry.file)
+        let preview: NovelMeta | undefined
+        try {
+          preview =
+            this.originalDemoPreview(entry)?.meta ||
+            this.demo.getNovelToc?.(entry.slug)?.meta
+        } catch {
+          // 单本演示原稿损坏时不影响其他书籍，打开章节时再提示具体错误。
         }
-        for (const entry of entries) {
-          const prev =
-            builtBySlug.get(entry.slug) || builtByFile.get(entry.file)
-          const demoToc =
-            this.originalDemoPreview(entry.slug, entry.file, entry)?.toc ||
-            this.demo.getNovelToc?.(entry.slug)
-          map.set(entry.slug, {
-            ...entry,
-            words: demoToc?.meta.words ?? prev?.words ?? 0,
-            chapterCount: demoToc?.meta.chapterCount ?? prev?.chapterCount ?? 0,
-            chunkCount: demoToc?.meta.chunkCount ?? prev?.chunkCount ?? 0,
-          })
+        return {
+          ...entry,
+          ...(preview?.updatedAt ? { updatedAt: preview.updatedAt } : {}),
+          words: preview?.words ?? prev?.words ?? 0,
+          chapterCount: preview?.chapterCount ?? prev?.chapterCount ?? 0,
+          chunkCount: preview?.chunkCount ?? prev?.chunkCount ?? 0,
         }
-      } catch {
-        // 损坏的演示 JSON 不破坏前台展示
-      }
-    }
-
-    return sortNovels([...map.values()])
+      }),
+    )
   })
 
   /** 前台书库可见小说（排除 hidden） */
@@ -243,41 +257,75 @@ export class NovelService {
     this.chunkCache.clear()
   }
 
-  private originalDemoPreview(
-    slug: string,
-    file?: string,
-    entry?: NovelIndexEntry,
-  ) {
-    if (!this.demo.active()) return undefined
-    const meta = entry || this.allNovels().find((item) => item.slug === slug)
-    if (meta?.format !== 'original') return undefined
-    const source = this.demo.read(`data/novels/${file || meta.file}`)
+  /** 仅后台打开章节管理时加载，供仓库版本比对或本地演示使用。 */
+  async builtChapterFiles(directory: string) {
+    const book = this.builtNovels.find((n) => n.file === directory)
+    if (!book || !isChapterDirectory(directory)) return undefined
+    const source = await this.fetchJson<{
+      chapters: (MarkdownChapter & { sha?: string })[]
+    }>(`content/novels/${encodeURIComponent(book.slug)}/source.json`)
+    return source.chapters.map((chapter) => ({
+      name: chapter.file,
+      sha: chapter.sha,
+      content: stringifyOriginalNovelChapter(chapter, chapter.order),
+    }))
+  }
+
+  /** 仅在本地修改过书籍标识时，已有静态文件仍以原标识定位。 */
+  private builtSlug(slug: string, meta?: NovelIndexEntry): string {
+    if (!meta) return slug
+    return (
+      this.builtNovels.find((book) => book.file === meta.file)?.slug || slug
+    )
+  }
+
+  private originalDemoPreview(meta?: NovelIndexEntry) {
+    if (!this.demo.active() || meta?.format !== 'original') return undefined
+    if (isChapterDirectory(meta.file)) {
+      const prefix = `data/novels/${meta.file}/`
+      const files = Object.entries(this.demo.listPrefix(prefix)).flatMap(
+        ([path, content]) =>
+          typeof content === 'string' && /\.md$/i.test(path)
+            ? [{ name: path.slice(prefix.length), content }]
+            : [],
+      )
+      if (!files.length && this.demo.read(prefix + '.gitkeep') == null)
+        return undefined
+      return buildOriginalNovel(meta, {
+        version: 1,
+        chapters: parseChapterFiles(files),
+      })
+    }
+    const source = this.demo.read(`data/novels/${meta.file}`)
     if (typeof source === 'string')
       return buildOriginalNovel(meta, parseOriginalNovel(source))
     return undefined
   }
 
   async getToc(slug: string): Promise<NovelToc> {
-    const original = this.originalDemoPreview(slug)
+    const meta = this.demo.active() ? this.findNovel(slug) : undefined
+    const original = this.originalDemoPreview(meta)
     if (original) return original.toc
     const demoToc = this.demo.getNovelToc?.(slug)
-    if (demoToc) return demoToc
+    if (demoToc) return meta ? { ...demoToc, meta } : demoToc
 
-    const key = slug
+    const key = this.builtSlug(slug, meta)
     if (!this.tocCache.has(key)) {
       const promise = this.fetchJson<NovelToc>(
-        `content/novels/${encodeURIComponent(slug)}/toc.json`,
+        `content/novels/${encodeURIComponent(key)}/toc.json`,
       ).catch((err) => {
         this.tocCache.delete(key)
         throw err
       })
       this.tocCache.set(key, promise)
     }
-    return this.tocCache.get(key)!
+    const toc = await this.tocCache.get(key)!
+    return meta ? { ...toc, meta } : toc
   }
 
   async getChunk(slug: string, chunkFile: string): Promise<NovelChunk> {
-    const original = this.originalDemoPreview(slug)
+    const meta = this.demo.active() ? this.findNovel(slug) : undefined
+    const original = this.originalDemoPreview(meta)
     if (original) {
       const chunk = original.chunks.find(
         (item) =>
@@ -290,10 +338,11 @@ export class NovelService {
     const demoChunk = this.demo.getNovelChunk?.(slug, chunkFile)
     if (demoChunk) return demoChunk
 
-    const key = `${slug}/${chunkFile}`
+    const sourceSlug = this.builtSlug(slug, meta)
+    const key = `${sourceSlug}/${chunkFile}`
     if (!this.chunkCache.has(key)) {
       const promise = this.fetchJson<NovelChunk>(
-        `content/novels/${encodeURIComponent(slug)}/${encodeURIComponent(chunkFile)}`,
+        `content/novels/${encodeURIComponent(sourceSlug)}/${encodeURIComponent(chunkFile)}`,
       ).catch((err) => {
         this.chunkCache.delete(key)
         throw err

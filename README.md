@@ -148,7 +148,9 @@ Cloudflare 的回退限定在 `/admin` 和具体后台页面；首页与后台 H
 
 **书库管理 `/admin/novels`**：点击「新建小说」后，可选择「导入整本小说」（TXT / EPUB / MOBI）或「新建原创小说」。原创小说填写书名等资料即可创建，不需要上传整本文件；创建后进入「管理章节」，填写章节标题和 Markdown 正文，可切换编辑、分屏和阅读预览。发布章节或保存修改后即发布，无草稿状态，前台在站点构建完成后更新；新增章节依次追加，修改已有章节保留原顺序。尚无章节时前台显示「作者正在创作，暂无章节」。整本导入的书籍继续通过替换原文件更新，不开放逐章编辑。
 
-原创书籍元信息仍登记在 `data/novels.json`，`format` 为 `original`，章节 Markdown 保存在 `data/novels/<标识>.novel.json`；构建时与导入书籍一起生成阅读目录和分片。本地演示中的原创书籍及章节仅保存在浏览器，刷新后仍可读取，不会写入仓库。
+原创书籍的资料登记在 `data/novels.json`，新书的每章原稿独立保存在 `data/novels/<标识>/chapters/` 下，例如 `001-夜簿.md`。改稿只更新对应的 Markdown 文件，改章名也会保留原文件名。构建时自动生成阅读目录和分片。本地演示修改只保存在当前浏览器，可导出。
+
+原来的 `.novel.json` 仍可阅读和编辑。运行 `pnpm run migrate-novels` 预览拆分范围，确认后用 `pnpm run migrate-novels --write` 迁移。详见[原创小说原稿与迁移](./docs/admin.md#原创小说原稿与迁移)。
 
 本地试用可选择 **进入本地演示（无需 Token）**；修改仅保存在当前浏览器，支持导出。启动方法见 [快速开始](./docs/deploy.md#快速开始)。
 
@@ -236,6 +238,9 @@ blog.config.yaml        仓库地址、分支、图片仓库、站点地址、ba
 data/
   posts/*.md            文章（YAML front matter + Markdown 正文）
   posts.json            文章索引（构建时自动生成，无需手动维护）
+  novels.json           书籍资料和原稿位置
+  novels/               导入的 TXT、EPUB、MOBI 和旧版原创小说
+  novels/<标识>/chapters/*.md  原创小说，每章一个文件
   settings.json         站点设置（后台「站点设置」编辑的就是它）
   about.md              关于页
   moments.json          碎碎念（ID、ISO 时间、纯文本、可选更新时间）

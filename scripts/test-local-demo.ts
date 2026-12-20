@@ -157,6 +157,251 @@ test('原创小说在演示中无文件创建、发布与修改章节，刷新�
   assert.equal(fetch.mock.callCount(), 0)
 })
 
+test('分章演示可新建、导出 Markdown、刷新阅读、改标识和独立删除', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('Unexpected network')
+  })
+  const make = () => {
+    injector = createEnvironmentInjector(
+      [LocalDemoService, BlogService, GitService, AdminStore, NovelService],
+      null!,
+    )
+    return {
+      demo: injector.get(LocalDemoService),
+      store: injector.get(AdminStore),
+      novels: injector.get(NovelService),
+    }
+  }
+  const book = {
+    slug: 'demo-book',
+    title: '演示分章',
+    file: 'demo-book/chapters',
+    format: 'original' as const,
+    tags: [],
+  }
+  let s = make()
+  s.demo.enter()
+  s.demo.save([{ path: 'data/novels.json', content: '[]' }])
+  await s.store.saveNovel(book)
+  const { sourceText, entry } = await s.store.loadOriginalNovel(book.slug)
+  assert.ok(entry.fileExists)
+  assert.deepEqual((await s.novels.getToc(book.slug)).chapters, [])
+  const first = await s.store.saveNovelChapter(
+    book.slug,
+    { title: '山中', markdown: '**山中有雨**' },
+    sourceText,
+  )
+  await s.store.saveNovelChapter(
+    book.slug,
+    { ...first.chapter, markdown: '> 雨过天晴' },
+    first.sourceText,
+  )
+  const exported = JSON.parse(s.demo.exportFiles())
+  assert.match(
+    exported['data/novels/demo-book/chapters/001-山中.md'],
+    /\n> 雨过天晴\n/,
+  )
+  assert.ok(!Object.keys(exported).some((key) => key.endsWith('.novel.json')))
+  injector!.destroy()
+  s = make()
+  assert.equal(
+    (await s.novels.getChapter(book.slug, 0)).chapter.markdown,
+    '> 雨过天晴',
+  )
+  await s.store.saveNovel(
+    { ...book, slug: 'renamed' },
+    { oldSlug: book.slug, oldFile: book.file },
+  )
+  assert.equal(s.novels.findNovel(book.slug), undefined)
+  assert.equal(
+    (await s.novels.getChapter('renamed', 0)).chapter.markdown,
+    '> 雨过天晴',
+  )
+  await s.store.deleteNovel('renamed')
+  assert.equal(s.novels.findNovel('renamed'), undefined)
+  assert.equal(fetch.mock.callCount(), 0)
+})
+
+test('迁移后沿用演示中的书名和网址，有本地旧稿时保留它，明确删书不会重新出现', async (t) => {
+  const book = {
+    slug: 'published',
+    title: '原书名',
+    file: 'published/chapters',
+    format: 'original',
+    tags: [],
+    words: 2,
+    chapterCount: 1,
+    chunkCount: 1,
+  }
+  const localBook = {
+    ...book,
+    slug: 'renamed',
+    file: 'published.novel.json',
+    title: '演示书名',
+  }
+  const index = 'data/novels.json'
+  const sourcePath = 'data/novels/' + localBook.file
+  const time = '2026-12-20T04:00:00.000Z'
+  const chapter = {
+    id: 'test',
+    title: '标题',
+    publishedAt: time,
+    updatedAt: time,
+    markdown: '演示中的旧稿',
+  }
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(
+      String(url),
+      'http://localhost:4173/content/novels/published/toc.json',
+    )
+    return new Response(JSON.stringify({ meta: book, chapters: [] }))
+  })
+  injector = createEnvironmentInjector(
+    [LocalDemoService, BlogService, GitService, AdminStore, NovelService],
+    null!,
+  )
+  const demo = injector.get(LocalDemoService)
+  const novels = injector.get(NovelService)
+  const store = injector.get(AdminStore)
+  Object.defineProperty(novels, 'builtNovels', { value: [book] })
+  demo.enter()
+  const oldIndex = JSON.stringify([localBook])
+  demo.save([{ path: index, content: oldIndex }])
+  assert.equal(novels.allNovels().length, 1)
+  assert.equal(novels.findNovel(localBook.slug)?.file, book.file)
+  assert.equal((await store.loadNovels())[0].file, book.file)
+  const toc = await novels.getToc(localBook.slug)
+  assert.equal(toc.meta.slug, localBook.slug)
+  assert.equal(toc.meta.title, localBook.title)
+  assert.equal(demo.read(index), oldIndex)
+
+  const oldCopy = JSON.stringify({ version: 1, chapters: [chapter] })
+  demo.save([{ path: sourcePath, content: oldCopy }])
+  assert.equal(novels.findNovel(localBook.slug)?.file, localBook.file)
+  assert.equal(
+    (await store.loadOriginalNovel(localBook.slug)).sourceText,
+    oldCopy,
+  )
+  assert.equal(
+    (await novels.getChapter(localBook.slug, 0)).chapter.markdown,
+    chapter.markdown,
+  )
+  await store.deleteNovel(localBook.slug)
+  assert.deepEqual(novels.allNovels(), [])
+  assert.deepEqual(await store.loadNovels(), [])
+  assert.equal(fetch.mock.callCount(), 1)
+  demo.exit()
+  assert.equal(novels.findNovel(book.slug)?.title, book.title)
+})
+
+test('旧演示书单补入新书，改稿、改名、刷新和删除都保留本地资料，退出后恢复构建书单', async (t) => {
+  const book = {
+    slug: 'published',
+    title: '已构建的书',
+    file: 'published/chapters',
+    format: 'original',
+    tags: [],
+    words: 4,
+    chapterCount: 2,
+    chunkCount: 1,
+  }
+  const time = '2026-12-19T04:00:00.000Z'
+  const imported = {
+    ...book,
+    slug: 'imported',
+    file: 'imported.epub',
+    format: 'epub',
+    title: '导入书',
+  }
+  const chapters = [1, 2].map((order) => ({
+    order,
+    file: `00${order}-章.md`,
+    id: 'ch-' + order,
+    title: '第' + order + '章',
+    publishedAt: time,
+    updatedAt: time,
+    markdown: '正文' + order,
+  }))
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(
+      String(url),
+      'http://localhost:4173/content/novels/published/source.json',
+    )
+    return new Response(JSON.stringify({ version: 1, chapters }))
+  })
+  const make = () => {
+    injector = createEnvironmentInjector(
+      [LocalDemoService, BlogService, GitService, AdminStore, NovelService],
+      null!,
+    )
+    const novels = injector.get(NovelService)
+    Object.defineProperty(novels, 'builtNovels', { value: [book, imported] })
+    return {
+      demo: injector.get(LocalDemoService),
+      store: injector.get(AdminStore),
+      novels,
+    }
+  }
+  let s = make()
+  s.demo.enter()
+  const index = 'data/novels.json'
+  const oldIndex = JSON.stringify([
+    { ...imported, title: '本地改名', hidden: true },
+  ])
+  s.demo.save([{ path: index, content: oldIndex }])
+  assert.equal(s.novels.findNovel(book.slug)?.chapterCount, 2)
+  assert.equal(s.novels.findNovel(imported.slug)?.title, '本地改名')
+  assert.equal(s.novels.novels().length, 1)
+  assert.equal((await s.store.loadNovels()).length, 2)
+  assert.equal(s.demo.read(index), oldIndex)
+  const loaded = await s.store.loadOriginalNovel(book.slug)
+  assert.equal(loaded.source.chapters.length, 2)
+  await s.store.saveNovelChapter(
+    book.slug,
+    { ...chapters[1], markdown: '修订的第二章' },
+    loaded.sourceText,
+  )
+  const savedIndex = JSON.parse(s.demo.read(index)!)
+  assert.equal(savedIndex.length, 2)
+  assert.equal(
+    savedIndex.find((b: any) => b.slug === imported.slug).title,
+    '本地改名',
+  )
+  await s.store.saveNovel(
+    { ...loaded.entry, slug: 'renamed', title: '本地新书名' },
+    { oldSlug: book.slug, oldFile: book.file },
+  )
+  injector!.destroy()
+  s = make()
+  assert.equal(s.novels.findNovel(book.slug), undefined)
+  assert.equal(s.novels.findNovel('renamed')?.title, '本地新书名')
+  assert.equal(
+    (await s.novels.getChapter('renamed', 0)).chapter.markdown,
+    '正文1',
+  )
+  assert.equal(
+    (await s.novels.getChapter('renamed', 1)).chapter.markdown,
+    '修订的第二章',
+  )
+  assert.equal(
+    (await s.store.loadOriginalNovel('renamed')).source.chapters.length,
+    2,
+  )
+  await s.store.deleteNovel('renamed')
+  injector!.destroy()
+  s = make()
+  assert.equal(s.novels.findNovel('renamed'), undefined)
+  assert.equal(s.novels.findNovel(book.slug), undefined)
+  assert.deepEqual(
+    (await s.store.loadNovels()).map((b) => b.title),
+    ['本地改名'],
+  )
+  assert.equal(fetch.mock.callCount(), 1)
+  s.demo.exit()
+  assert.equal(s.novels.findNovel(book.slug)?.chapterCount, 2)
+  assert.equal(s.novels.findNovel(imported.slug)?.title, '导入书')
+})
+
 test('碎碎念演示增改删和导出只写浏览器，退出恢复正式动态', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected network') })
   const { demo, blog, store } = services()

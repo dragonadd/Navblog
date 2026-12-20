@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import iconv from 'iconv-lite'
 import { buildOriginalNovel, parseOriginalNovel } from '../src/shared/original-novels'
+import { readMarkdownChapters } from './novel-chapters'
 import { initEpubFile } from '@lingo-reader/epub-parser'
 import { initMobiFile } from '@lingo-reader/mobi-parser'
 import type { EBookParser, TocItem } from '@lingo-reader/shared'
@@ -14,6 +15,7 @@ import {
   dedupeChapterHeading,
   extractHtmlHeading,
   htmlToParagraphs,
+  isChapterDirectory,
   makeNovelSlug,
   novelFormatFromFile,
   parseNovelFilename,
@@ -551,6 +553,11 @@ export async function buildAllNovels(
   const results: BuiltNovel[] = []
 
   for (const entry of indexEntries.filter((item) => item.format === 'original')) {
+    if (isChapterDirectory(entry.file)) {
+      const chapters = readMarkdownChapters(novelsDir, entry.file)
+      results.push(buildOriginalNovel(entry, { version: 1, chapters }))
+      continue
+    }
     const sourcePath = path.join(novelsDir, entry.file)
     if (!fs.existsSync(sourcePath)) throw new Error(`原创小说「${entry.title}」内容文件缺失：${entry.file}`)
     results.push(buildOriginalNovel(entry, parseOriginalNovel(fs.readFileSync(sourcePath, 'utf8'))))

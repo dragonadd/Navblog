@@ -6,7 +6,11 @@ import { BlogService } from '../services/blog.service'
 import { LocalDemoService } from '../services/local-demo.service'
 import { ToastService } from '../services/toast.service'
 import { NovelCoverComponent } from '../components/novel-cover.component'
-import { formatWordCount, novelFormatLabel } from '../../shared/novels'
+import {
+  formatWordCount,
+  isChapterDirectory,
+  novelFormatLabel,
+} from '../../shared/novels'
 
 @Component({
   selector: 'app-admin-novels-page',
@@ -121,7 +125,11 @@ import { formatWordCount, novelFormatLabel } from '../../shared/novels'
                       <div class="fuwari-muted mt-0.5 truncate text-xs">
                         {{ book.author || '佚名' }} ·
                         {{
-                          book.format === 'original' ? '逐章创作' : book.file
+                          book.format === 'original'
+                            ? isChapterDirectory(book.file)
+                              ? '逐章 Markdown'
+                              : '旧版 JSON'
+                            : book.file
                         }}
                       </div>
                     </div>
@@ -220,6 +228,7 @@ export class AdminNovelsPage {
   private toast = inject(ToastService)
   readonly formatWords = formatWordCount
   readonly formatLabel = novelFormatLabel
+  readonly isChapterDirectory = isChapterDirectory
 
   readonly kw = signal('')
   readonly loading = signal(false)
@@ -266,7 +275,7 @@ export class AdminNovelsPage {
         `确定删除小说「${title}」吗？${
           this.demo.active()
             ? '仅影响本地演示，退出演示恢复原始内容。'
-            : '将同步删除 data/novels/ 中的原文件与 data/novels.json 索引条目并提交到仓库。'
+            : '将删除该书的全部章节或原文件，以及书库索引中的对应条目，并提交到仓库。'
         }`,
       )
     ) {

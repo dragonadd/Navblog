@@ -1,5 +1,7 @@
 import { Marked } from 'marked'
+import yaml from 'js-yaml'
 import { buildNovelChunks, htmlToParagraphs } from './novels'
+import { parseFrontMatter, slugify } from './frontmatter'
 import type {
   NovelIndexEntry,
   NovelMeta,
@@ -66,6 +68,78 @@ export function normalizeOriginalChapter(raw: unknown): OriginalNovelChapter {
   return { id, title, markdown: body, publishedAt, updatedAt }
 }
 
+export interface ChapterFile {
+  name: string
+  content: string
+  sha?: string
+}
+
+export interface MarkdownChapter extends OriginalNovelChapter {
+  file: string
+  order: number
+}
+
+export function chapterFileName(order: number, title: string): string {
+  const label = Array.from(slugify(title)).slice(0, 48).join('') || 'chapter'
+  return `${String(order).padStart(3, '0')}-${label}.md`
+}
+
+/** 文件名在首次发布时确定。编辑标题、调整 order 都不重命名文件。 */
+export function stringifyOriginalNovelChapter(
+  chapter: OriginalNovelChapter,
+  order: number,
+): string {
+  const frontMatter = yaml.dump(
+    {
+      id: chapter.id,
+      order,
+      title: chapter.title,
+      publishedAt: chapter.publishedAt,
+      updatedAt: chapter.updatedAt,
+    },
+    { lineWidth: -1, quotingType: '"', schema: yaml.CORE_SCHEMA },
+  )
+  return `---\n${frontMatter}---\n\n${chapter.markdown}\n`
+}
+
+export function isChapterFile(name: string): boolean {
+  return /^[^./\\\u0000-\u001f<>:"|?*][^/\\\u0000-\u001f<>:"|?*]*\.md$/i.test(
+    name,
+  )
+}
+
+export function parseChapterFiles(files: ChapterFile[]): MarkdownChapter[] {
+  const ids = new Set<string>()
+  const orders = new Set<number>()
+  const names = new Set<string>()
+  return files
+    .map(({ name, content }) => {
+      try {
+        const key = name.normalize().toLowerCase()
+        if (!isChapterFile(name) || names.has(key))
+          throw new Error('章节文件名无效或重复')
+        const { data, body } = parseFrontMatter(content)
+        const order = data['order']
+        if (
+          typeof order !== 'number' ||
+          !Number.isSafeInteger(order) ||
+          order < 1
+        )
+          throw new Error('章节 order 必须为正整数')
+        if (orders.has(order)) throw new Error(`章节顺序重复（order ${order}）`)
+        const chapter = normalizeOriginalChapter({ ...data, markdown: body })
+        if (ids.has(chapter.id)) throw new Error('原创小说存在重复章节 ID')
+        ids.add(chapter.id)
+        names.add(key)
+        orders.add(order)
+        return { ...chapter, file: name, order }
+      } catch (err) {
+        throw new Error(`${name}：${err instanceof Error ? err.message : err}`)
+      }
+    })
+    .sort((a, b) => a.order - b.order)
+}
+
 export function parseOriginalNovel(source: string): OriginalNovelSource {
   let value: unknown
   try {
@@ -98,8 +172,15 @@ export function buildOriginalNovel(
       markdown: chapter.markdown,
     })),
   )
+  // 章节可单独提交，书库排序同时考虑资料与正文的更新时间。
+  let updatedAt = entry.updatedAt
+  for (const chapter of source.chapters) {
+    if (!updatedAt || Date.parse(chapter.updatedAt) > Date.parse(updatedAt))
+      updatedAt = chapter.updatedAt
+  }
   const meta: NovelMeta = {
     ...entry,
+    ...(updatedAt ? { updatedAt } : {}),
     words: totalWords,
     chapterCount: tocChapters.length,
     chunkCount: chunks.length,

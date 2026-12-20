@@ -58,6 +58,60 @@ function setup(repo = 'https://github.com/dragonadd/Navblog', branch = 'main') {
   return { injector, git, local, session }
 }
 
+test('GitHub 长篇目录可经父目录和 Git tree 读取，截断时停止', async (t) => {
+  const s = setup()
+  const dir = 'data/novels/long/chapters'
+  const items = Array.from({ length: 1001 }, (_, i) => ({
+    type: 'blob',
+    path: `${i + 1}.md`,
+    sha: 'file-' + i,
+  }))
+  let truncated = false
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const path = new URL(String(url)).pathname
+    if (path.endsWith('/contents/' + dir)) return response(items.slice(0, 1000))
+    if (path.endsWith('/contents/data/novels/long'))
+      return response([{ name: 'chapters', type: 'dir', sha: 'chapters-tree' }])
+    assert.ok(path.endsWith('/git/trees/chapters-tree'))
+    return response({ tree: items, truncated })
+  })
+  try {
+    const result = await s.git.listDir(dir)
+    assert.equal(result.length, 1001)
+    assert.equal(result[1000].path, dir + '/1001.md')
+    truncated = true
+    await assert.rejects(s.git.listDir(dir), /目录不完整/)
+  } finally {
+    s.injector.destroy()
+  }
+})
+
+test('GitLab 长篇章节目录会读取后续分页', async (t) => {
+  const s = setup('https://gitlab.com/example/repo')
+  const dir = 'data/novels/long/chapters'
+  const pages: number[] = []
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const query = new URL(String(url)).searchParams
+    assert.equal(query.get('path'), dir)
+    const page = Number(query.get('page'))
+    pages.push(page)
+    return response(
+      Array.from({ length: page === 1 ? 100 : 2 }, (_, i) => ({
+        type: 'blob',
+        name: `${page}-${i}.md`,
+      })),
+    )
+  })
+  try {
+    const result = await s.git.listDir(dir)
+    assert.equal(result.length, 102)
+    assert.deepEqual(pages, [1, 2])
+    assert.equal(result[101].name, '2-1.md')
+  } finally {
+    s.injector.destroy()
+  }
+})
+
 test('配置中的仓库名用于实际请求，Bearer/Accept齐全，新登录不会使用旧缓存Token', async (t) => {
   for (const [repo, expectedPath] of [
     ['https://github.com/dragonadd/Navblog', '/repos/dragonadd/Navblog'],
