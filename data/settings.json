@@ -74,7 +74,7 @@
   "hitokotoEnable": true,
   "hitokotoShowTitle": false,
   "hitokotoTitle": "今日一言",
-  "hitokotoCustomText": "{date}，今天{weekday} {month} {day} ，现在 {time}",
+  "hitokotoCustomText": "{date}，今天{weekday} {month} {day} ，现在 {time} 想你❤️",
   "hitokotoShowFrom": false,
   "hitokotoMaxLength": 1200,
   "announcementEnable": true,
