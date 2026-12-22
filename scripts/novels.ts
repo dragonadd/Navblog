@@ -8,7 +8,7 @@ import iconv from 'iconv-lite'
 import { buildOriginalNovel, parseOriginalNovel } from '../src/shared/original-novels'
 import { readMarkdownChapters } from './novel-chapters'
 import { initEpubFile } from '@lingo-reader/epub-parser'
-import { initMobiFile } from '@lingo-reader/mobi-parser'
+import { initKf8File, initMobiFile } from '@lingo-reader/mobi-parser'
 import type { EBookParser, TocItem } from '@lingo-reader/shared'
 import {
   buildNovelChunks,
@@ -332,11 +332,11 @@ async function extractChaptersFromParser(
   return chapters
 }
 
-/** 预检 MOBI 二进制头，识别 DRM 加密与非标准封装并输出清晰中文提示 */
+/** 预检 MOBI 二进制头并识别普通 MOBI / 双格式 KF8 */
 export function inspectMobiBinary(
   buf: Buffer,
   fileName: string,
-): void {
+): 'mobi' | 'kf8' {
   if (buf.length < 86) {
     throw new Error(
       `无法解析小说文件「${fileName}」：文件体积过小或已损坏。建议转换为无加密的 EPUB 后再上传。`,
@@ -358,39 +358,46 @@ export function inspectMobiBinary(
     )
   }
 
-  const record0Start = buf.readUInt32BE(78)
-  if (record0Start + 20 > buf.length) {
-    throw new Error(
-      `无法解析小说文件「${fileName}」：PalmDOC 头部偏移异常，文件可能已损坏。建议转换为 EPUB 后再上传。`,
-    )
-  }
-
-  const encryption = buf.readUInt16BE(record0Start + 12)
-  if (encryption !== 0) {
-    throw new Error(
-      `小说文件「${fileName}」受 DRM 加密保护（encryption=${encryption}），无法直接解析。请先解除 DRM 或转换为无加密的 EPUB 后再上传。`,
-    )
-  }
-
-  const magic = buf.subarray(record0Start + 16, record0Start + 20).toString('ascii')
-  if (magic !== 'MOBI') {
-    throw new Error(
-      `无法解析小说文件「${fileName}」：缺少 MOBI 头部标识（可能为非标准封装或纯 PalmDOC）。建议转换为 EPUB 后再上传。`,
-    )
-  }
-
-  let hasBoundary = false
-  for (let i = 1; i < numRecords; i++) {
-    const recStart = buf.readUInt32BE(78 + i * 8)
-    if (recStart + 8 <= buf.length) {
-      const recMagic = buf.subarray(recStart, recStart + 8).toString('ascii')
-      if (recMagic === 'BOUNDARY') {
-        throw new Error(
-          `小说文件「${fileName}」包含 AZW3/KF8 分区；当前仅支持 MOBI。建议转换为无加密的 EPUB 后再上传。`,
-        )
-      }
+  const recordStartAt = (index: number) => buf.readUInt32BE(78 + index * 8)
+  const checkMobiRecord = (recordStart: number, description: string) => {
+    if (recordStart + 20 > buf.length) {
+      throw new Error(
+        `无法解析小说文件「${fileName}」：${description} PalmDOC 头部偏移异常，文件可能已损坏。建议转换为 EPUB 后再上传。`,
+      )
+    }
+    const encryption = buf.readUInt16BE(recordStart + 12)
+    if (encryption !== 0) {
+      throw new Error(
+        `小说文件「${fileName}」受 DRM 加密保护（encryption=${encryption}），无法直接解析。请先解除 DRM 或转换为无加密的 EPUB 后再上传。`,
+      )
+    }
+    const magic = buf.subarray(recordStart + 16, recordStart + 20).toString('ascii')
+    if (magic !== 'MOBI') {
+      throw new Error(
+        `无法解析小说文件「${fileName}」：${description}缺少 MOBI 头部标识（可能为非标准封装或纯 PalmDOC）。建议转换为 EPUB 后再上传。`,
+      )
     }
   }
+
+  checkMobiRecord(recordStartAt(0), '')
+
+  for (let i = 1; i < numRecords; i++) {
+    const recStart = recordStartAt(i)
+    if (recStart + 8 > buf.length) continue
+    const recMagic = buf.subarray(recStart, recStart + 8).toString('ascii')
+    if (recMagic !== 'BOUNDARY') continue
+
+    const kf8Index = i + 1
+    if (kf8Index >= numRecords) {
+      throw new Error(
+        `无法解析小说文件「${fileName}」：KF8 分区缺少 MOBI 记录，文件可能已损坏。`,
+      )
+    }
+    checkMobiRecord(recordStartAt(kf8Index), 'KF8 分区')
+    return 'kf8'
+  }
+
+  return 'mobi'
 }
 
 /** 解析 TXT 小说 */
@@ -525,11 +532,14 @@ export async function parseMobiBuffer(
   buf: Buffer,
   fileName: string,
 ): Promise<ParsedEbookResult> {
-  inspectMobiBinary(buf, fileName)
+  const parserKind = inspectMobiBinary(buf, fileName)
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'navblog-mobi-'))
   let book: EBookParser | null = null
   try {
-    book = await initMobiFile(new Uint8Array(buf), tmpDir)
+    book =
+      parserKind === 'kf8'
+        ? await initKf8File(new Uint8Array(buf), tmpDir)
+        : await initMobiFile(new Uint8Array(buf), tmpDir)
     const meta = book.getMetadata()
     const fromName = parseNovelFilename(fileName)
     const chapters = await extractChaptersFromParser(book)
