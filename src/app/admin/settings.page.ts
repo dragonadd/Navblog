@@ -535,7 +535,10 @@ import { normalizeCustomResources } from '../../shared/custom-resources'
                 />显示作者与出处</label
               >
             </div>
-            <div class="mb-4 grid gap-4 md:grid-cols-2">
+            <p class="fuwari-muted mb-4 text-xs">
+              关闭“显示卡片标题”只隐藏标题，正文继续显示。关闭“启用每日文字”会隐藏整个卡片并停止请求接口。
+            </p>
+            <div class="mb-2 grid gap-4 md:grid-cols-3">
               <div>
                 <label for="daily-title" class="fuwari-label">卡片标题</label
                 ><input
@@ -558,9 +561,27 @@ import { normalizeCustomResources } from '../../shared/custom-resources'
                   [(ngModel)]="s.hitokotoMaxLength"
                 />
               </div>
+              <div>
+                <label for="daily-update-mode" class="fuwari-label">更新方式</label>
+                <select
+                  id="daily-update-mode"
+                  class="fuwari-input"
+                  [(ngModel)]="s.hitokotoUpdateMode"
+                  [disabled]="s.hitokotoEnable === false"
+                  aria-describedby="daily-update-help"
+                >
+                  <option value="daily">今日不变</option>
+                  <option value="refresh">刷新网页即更新</option>
+                </select>
+              </div>
             </div>
-            <p class="fuwari-muted mb-4 text-xs">
-              关闭“显示卡片标题”只隐藏标题，正文继续显示；关闭“启用每日文字”则不显示整个卡片，也不请求接口。
+            <p id="daily-update-help" class="fuwari-muted mb-4 text-xs leading-relaxed">
+              {{
+                s.hitokotoUpdateMode === 'refresh'
+                  ? '每次刷新网页都会重新请求各个接口，接口可能返回相同的文字。'
+                  : '同一浏览器当天刷新仍显示相同的文字，按访客当地时间在午夜更新。'
+              }}
+              自定义文字中的日期和时间照常更新。
             </p>
             <label for="hitokoto-sources" class="fuwari-label"
               >文字来源（每行一个，最多 5 个）</label
@@ -618,7 +639,7 @@ import { normalizeCustomResources } from '../../shared/custom-resources'
               <p class="fuwari-muted mt-2 text-xs">
                 支持
                 {{ '{date} {time} {weekday} {month} {day}' }}
-                变量和多行文字；时间使用访客浏览器本地时间，刷新即更新，页面打开时自动随分钟变化。接口来源仍独立按天缓存，某个接口失败不影响其他内容。{{
+                变量和多行文字。时间使用访客浏览器本地时间，页面打开时自动随分钟变化。{{
                   demo.active()
                     ? '本地演示保存后，查看博客即可预览。'
                     : '保存并重新部署后生效。'
@@ -1137,7 +1158,7 @@ export class SettingsPage {
     ],
     [
       '首页',
-      '书库 最近创作 原创小说 公告 每日一言 每日文字 来源 自定义文字 标题',
+      '书库 最近创作 原创小说 公告 每日一言 每日文字 来源 自定义文字 标题 更新方式 刷新网页即更新 今日不变',
     ],
     ['菜单', '导航 链接 顶部 菜单 书库 首页 手机 搜索 归档 标签 分类 关于'],
     [

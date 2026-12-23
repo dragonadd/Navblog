@@ -19,7 +19,7 @@ function validQuote(value: unknown): value is DailyQuote {
   return typeof quote.text === 'string' && !!quote.text.trim() && typeof quote.from === 'string' && typeof quote.author === 'string'
 }
 
-/** 每个文字来源独立按天缓存，某个接口失败不影响其他内容。 */
+/** 每个来源单独缓存。刷新模式只在当前页面复用，切回标签页或重试时保留已成功的内容。 */
 @Injectable({ providedIn: 'root' })
 export class HitokotoService {
   private memory = new Map<string, DailyCache>()
@@ -35,7 +35,7 @@ export class HitokotoService {
     const sources = parseDailySources(sourceText(settings))
     const results = await Promise.all(sources.map(async (source) => {
       try {
-        const quote = await this.getSource(source)
+        const quote = await this.getSource(source, settings.hitokotoUpdateMode)
         return { part: { ...quote, label: source.label, attribution: source.attribution ?? settings.hitokotoShowFrom !== false } }
       } catch (error) {
         return { failure: `${source.label}：${error instanceof Error ? error.message : '获取失败'}` }
@@ -55,32 +55,31 @@ export class HitokotoService {
     return { parts: parts.map((part) => ({ ...part, text: limitDailyText(part.text, limit) })), failures }
   }
 
-  private getSource(source: DailySource): Promise<DailyQuote> {
-    return this.cached(JSON.stringify([source.url, source.kind, source.path]), () => this.fetchQuote(source))
-  }
-
-  private async cached(identity: string, load: () => Promise<DailyQuote>): Promise<DailyQuote> {
+  private async getSource(source: DailySource, mode?: BlogSettings['hitokotoUpdateMode']): Promise<DailyQuote> {
     const date = localDate()
-    const key = `navblog:hitokoto:v2:${identity}`
+    const identity = JSON.stringify([source.url, source.kind, source.path])
+    const persist = mode !== 'refresh'
+    const key = persist ? `navblog:hitokoto:v2:${identity}` : `refresh:${identity}`
     const memory = this.memory.get(key)
     if (memory?.date === date) return memory.quote
-    try {
-      const cached: unknown = JSON.parse(localStorage.getItem(key) || 'null')
-      if (cached && typeof cached === 'object') {
-        const entry = cached as DailyCache
-        if (entry.date === date && validQuote(entry.quote)) {
+    if (persist) {
+      try {
+        const entry: DailyCache | null = JSON.parse(localStorage.getItem(key) || 'null')
+        if (entry?.date === date && validQuote(entry.quote)) {
           this.memory.set(key, entry)
           return entry.quote
         }
-      }
-    } catch {}
+      } catch {}
+    }
     const requestKey = `${key}:${date}`
     const pending = this.pending.get(requestKey)
     if (pending) return pending
-    const request = load().then((quote) => {
+    const request = this.fetchQuote(source).then((quote) => {
       const entry = { date, quote }
       this.memory.set(key, entry)
-      try { localStorage.setItem(key, JSON.stringify(entry)) } catch {}
+      if (persist) {
+        try { localStorage.setItem(key, JSON.stringify(entry)) } catch {}
+      }
       return quote
     })
     this.pending.set(requestKey, request)

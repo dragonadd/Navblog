@@ -212,6 +212,7 @@ export function normalizeThemeSettings<T extends Partial<BlogSettings>>(
   settings: T,
 ) {
   const s = { ...THEME_DEFAULTS, ...settings }
+  if (s.hitokotoUpdateMode !== 'refresh') s.hitokotoUpdateMode = 'daily'
   if (!['system', 'light', 'dark', 'auto'].includes(s.appearance!))
     throw new Error('默认外观必须是 system、light、dark 或 auto')
   for (const key of ['darkStart', 'darkEnd'] as const) {

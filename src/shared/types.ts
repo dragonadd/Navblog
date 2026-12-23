@@ -160,6 +160,8 @@ export interface BlogSettings {
   hitokotoApi?: string
   /** 每日文字设置，兼容仅有 hitokotoApi 的旧配置。 */
   hitokotoEnable?: boolean
+  /** 接口文字默认当天不变，refresh 模式仅在当前页面内复用。 */
+  hitokotoUpdateMode?: 'daily' | 'refresh'
   hitokotoShowTitle?: boolean
   hitokotoTitle?: string
   hitokotoSources?: string

@@ -5,6 +5,7 @@ import settingsJson from '../data/settings.json'
 import type { BlogSettings } from '../src/shared/types'
 import { parseDailySources, extractDailyQuote, renderDailyTemplate, limitDailyText, sourceText } from '../src/shared/daily-text'
 import { HitokotoService } from '../src/app/services/hitokoto.service'
+import { normalizeThemeSettings } from '../src/shared/theme-settings'
 
 const settings = (overrides: Partial<BlogSettings> = {}): BlogSettings => ({ ...settingsJson, ...overrides })
 const jsonResponse = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })
@@ -65,6 +66,40 @@ test('不会将图片、错误消息或出处当作正文；回退提取可读�
 test('日期变量、多行文字及字数截断正确，保留完整 emoji', () => {
   assert.equal(renderDailyTemplate('{date} {time} {weekday} {month} {day}\\n{unknown}', new Date(2026, 10, 10, 8, 5)), '2026-11-10 08:05 星期二 11 月 10 日\n{unknown}')
   assert.equal(limitDailyText('😀甲乙', 2), '😀甲…')
+})
+
+test('旧设置默认今日不变，刷新模式每次加载重新获取且不覆盖当天的文字', async (t) => {
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => jsonResponse({ hitokoto: '句子' + ++calls }))
+  const legacy = settings({ hitokotoSources: 'hitokoto', hitokotoUpdateMode: undefined })
+  const daily = normalizeThemeSettings(legacy)
+  const refresh = normalizeThemeSettings({ ...legacy, hitokotoUpdateMode: 'refresh' as const })
+  assert.equal(daily.hitokotoUpdateMode, 'daily')
+  assert.equal(refresh.hitokotoUpdateMode, 'refresh')
+
+  const page = new HitokotoService()
+  assert.equal((await page.getDaily(legacy)).parts[0].text, '句子1')
+  assert.equal((await page.getDaily(refresh)).parts[0].text, '句子2')
+  const reloaded = new HitokotoService()
+  assert.equal((await reloaded.getDaily(refresh)).parts[0].text, '句子3')
+  assert.equal((await reloaded.getDaily(daily)).parts[0].text, '句子1')
+  assert.equal(calls, 3)
+})
+
+test('刷新模式合并同页请求，切回标签页复用当天文字，跨过本地午夜后更新', async (t) => {
+  const now = new Date(2026, 10, 9, 23, 59, 59).getTime()
+  t.mock.timers.enable({ apis: ['Date'], now })
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => jsonResponse({ hitokoto: '句子' + ++calls }))
+  const service = new HitokotoService()
+  const config = settings({ hitokotoSources: 'hitokoto', hitokotoUpdateMode: 'refresh' })
+  const [first, concurrent] = await Promise.all([service.getDaily(config), service.getDaily(config)])
+  assert.equal(first.parts[0].text, '句子1')
+  assert.deepEqual(concurrent, first)
+  assert.deepEqual(await service.getDaily(config), first)
+  t.mock.timers.setTime(now + 2000)
+  assert.equal((await service.getDaily(config)).parts[0].text, '句子2')
+  assert.equal(calls, 2)
 })
 
 test('部分接口失败仍返回成功来源和自定义文字；重试只请求失败来源', async (t) => {
