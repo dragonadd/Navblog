@@ -2,11 +2,12 @@ import { Component, inject, signal } from '@angular/core'
 import { RouterLink } from '@angular/router'
 import type { Moment } from '../../shared/types'
 import { formatMomentDate } from '../../shared/moments'
+import { MomentBodyComponent } from '../components/moment-body.component'
 import { BlogService } from '../services/blog.service'
 
 @Component({
   selector: 'app-moments-page',
-  imports: [RouterLink],
+  imports: [RouterLink, MomentBodyComponent],
   template: `
     <header class="fuwari-card mb-4 p-5 md:p-6">
       <h1 class="text-3xl font-bold">碎碎念</h1>
@@ -55,9 +56,7 @@ import { BlogService } from '../services/blog.service'
                   }}</time></a
                 >
               </header>
-              <p class="whitespace-pre-line break-words text-sm leading-7">
-                {{ item.text }}
-              </p>
+              <app-moment-body [text]="item.text" />
               @if (item.updated) {
                 <p class="fuwari-muted mt-3 text-xs">
                   编辑于 {{ date(item.updated) }}

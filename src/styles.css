@@ -1196,6 +1196,53 @@ app-header {
   border: 3px solid var(--fuwari-surface);
   position: relative;
 }
+/* 碎碎念沿用原来的行距，序号从正文左侧开始，折行时仍与正文对齐。 */
+.prose-moment :where(h1, h2, h3, h4, h5, h6) {
+  font-weight: 700;
+}
+.prose-moment a {
+  color: var(--fuwari-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.prose-moment ol {
+  list-style: decimal inside;
+}
+.prose-moment ul {
+  list-style: disc inside;
+}
+.prose-moment li > :is(ul, ol) {
+  padding-left: 1.25em;
+}
+.prose-moment li > p:first-child {
+  display: inline;
+}
+.prose-moment li.moment-task {
+  list-style: none;
+}
+.prose-moment blockquote {
+  border-left: 3px solid var(--fuwari-primary-soft);
+  padding-left: 0.75rem;
+  color: var(--fuwari-muted);
+}
+.prose-moment :where(pre, code) {
+  background: var(--fuwari-code-bg);
+  border-radius: 4px;
+}
+.prose-moment :not(pre) > code {
+  padding: 0.1em 0.3em;
+}
+.prose-moment pre {
+  padding: 0.5rem;
+}
+.prose-moment :where(pre, table) {
+  display: block;
+  overflow-x: auto;
+}
+.prose-moment :where(th, td) {
+  border: 1px solid var(--fuwari-border);
+  padding: 0.25rem 0.5rem;
+}
 .fuwari-post-card.no-cover-hover:hover .fuwari-post-cover img {
   transform: none;
 }

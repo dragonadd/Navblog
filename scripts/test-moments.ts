@@ -47,6 +47,69 @@ test('损坏数据、重复ID、空或过长文本、非法日期不能保存', 
     assert.throws(() => moments.parseMoments(raw))
 })
 
+test('碎碎念保留 Markdown 原文、单行换行和段落间的空行', () => {
+  const text = '**第一行**\n*第二行*\n\n\n~~第三行~~和`代码`'
+  const [item] = moments.parseMoments(JSON.stringify([{ ...one, text }]))
+  const html = moments.renderMomentMarkdown(item.text)
+  assert.equal(item.text, text)
+  assert.match(html, /<strong>第一行<\/strong><br>\s*<em>第二行<\/em>/)
+  assert.match(
+    html,
+    /<\/p>\s*<br><br><p><del>第三行<\/del>和<code>代码<\/code>/,
+  )
+  assert.ok(momentsHtml(JSON.stringify([item])).includes(html))
+})
+
+test('碎碎念支持标题、引用、列表、任务、表格和代码块，不插入文章控件', () => {
+  const html = moments.renderMomentMarkdown(
+    [
+      '## 今日记录',
+      '> 引用',
+      '1. 第一项\n2. 第二项',
+      '- [x] 完成\n- [ ] 待办',
+      '| 项目 | 结果 |\n| --- | --- |\n| 测试 | 通过 |',
+      '```ts\nconst ok = 1 < 2\n```',
+    ].join('\n\n'),
+  )
+  assert.match(html, /<h2>今日记录<\/h2>/)
+  assert.match(html, /<blockquote>\s*<p>引用<\/p>/)
+  assert.match(html, /<ol>\s*<li>第一项<\/li>\s*<li>第二项<\/li>/)
+  assert.match(html, /<li class="moment-task">☑ 完成<\/li>/)
+  assert.match(html, /<li class="moment-task">☐ 待办<\/li>/)
+  assert.match(html, /<table>[\s\S]*<td>通过<\/td>/)
+  assert.match(html, /<pre><code class="language-ts">const ok = 1 &lt; 2/)
+  assert.doesNotMatch(html, /md-anchor|code-copy|<input/)
+})
+
+test('站内链接和图片相对于部署目录，外链在安全的新窗口打开', () => {
+  const html = moments.renderMomentMarkdown(
+    '[关于](/about) ![照片](images/a.jpg) [外链](https://other.example/a "详情")',
+  )
+  const base = 'https://example.com/blog/'
+  assert.equal(
+    new URL(/href="([^"]+)"/.exec(html)![1], base).href,
+    base + 'about',
+  )
+  assert.equal(
+    new URL(/src="([^"]+)"/.exec(html)![1], base).href,
+    base + 'images/a.jpg',
+  )
+  assert.match(html, /alt="照片" loading="lazy"/)
+  assert.match(html, /title="详情" target="_blank" rel="noopener noreferrer"/)
+  for (const href of [
+    'javascript:alert(1)',
+    'data:text/html,bad',
+    '//other.example',
+    'https://user:pass@example.com',
+  ]) {
+    const rendered = moments.renderMomentMarkdown(
+      `[**文字**](${href}) ![图片](${href})`,
+    )
+    assert.doesNotMatch(rendered, /<a\b|<img\b/)
+    assert.match(rendered, /<strong>文字<\/strong> 图片/)
+  }
+})
+
 test('静态页面转义标签、保留换行和稳定锚点', () => {
   const html = momentsHtml(
     JSON.stringify([
@@ -55,7 +118,7 @@ test('静态页面转义标签、保留换行和稳定锚点', () => {
   )
   assert.ok(html.includes('&lt;img'))
   assert.ok(!html.includes('<img'))
-  assert.ok(html.includes('\n第二行 &amp; 内容'))
+  assert.ok(html.includes('&gt;<br>第二行 &amp; 内容'))
   assert.ok(html.includes('id="moment-first"'))
   assert.ok(html.includes('datetime="2026-11-10T00:00:00.000Z"'))
 })

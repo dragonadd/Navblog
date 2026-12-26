@@ -8,13 +8,14 @@ import {
   momentDateInput,
 } from '../../shared/moments'
 import { AdminStore } from './admin-store.service'
+import { MomentBodyComponent } from '../components/moment-body.component'
 import { BlogService } from '../services/blog.service'
 import { LocalDemoService } from '../services/local-demo.service'
 import { ToastService } from '../services/toast.service'
 
 @Component({
   selector: 'app-admin-moments-page',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, MomentBodyComponent],
   template: `
     <div class="flex flex-col gap-4">
       <header class="fuwari-card flex flex-wrap items-center gap-3 p-5">
@@ -54,7 +55,7 @@ import { ToastService } from '../services/toast.service'
             required
           ></textarea>
           <p class="fuwari-muted mt-1 text-xs">
-            {{ length() }} / {{ limit }} 字；纯文本，保留换行。
+            {{ length() }} / {{ limit }} 字，支持 Markdown，保留换行。
           </p>
           <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
             <label class="fuwari-label flex-1"
@@ -97,9 +98,7 @@ import { ToastService } from '../services/toast.service'
             <time class="fuwari-muted text-xs" [attr.datetime]="item.date">{{
               date(item.date)
             }}</time>
-            <p class="my-3 whitespace-pre-line break-words text-sm leading-7">
-              {{ item.text }}
-            </p>
+            <app-moment-body class="my-3" [text]="item.text" />
             @if (deleteId() === item.id) {
               <div
                 class="flex flex-wrap items-center gap-2 text-sm"

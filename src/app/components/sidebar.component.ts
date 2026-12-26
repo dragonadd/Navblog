@@ -5,13 +5,20 @@ import { BlogService } from '../services/blog.service'
 import { TocComponent } from './toc.component'
 import { AnnouncementComponent } from './announcement.component'
 import { BlogInfoComponent } from './blog-info.component'
+import { MomentBodyComponent } from './moment-body.component'
 import { SIDEBAR_MODULES, articleTocVisible } from '../../shared/theme-settings'
 import type { SidebarModule } from '../../shared/types'
 import { formatMomentDate } from '../../shared/moments'
 
 @Component({
   selector: 'app-sidebar',
-  imports: [RouterLink, TocComponent, AnnouncementComponent, BlogInfoComponent],
+  imports: [
+    RouterLink,
+    TocComponent,
+    AnnouncementComponent,
+    BlogInfoComponent,
+    MomentBodyComponent,
+  ],
   template: `
     <div class="flex flex-col gap-4">
       @if (has('toc') && articleTocVisible(settings()) && blog.toc().length) {
@@ -111,11 +118,10 @@ import { formatMomentDate } from '../../shared/moments'
         <section class="fuwari-card p-4" aria-label="最新碎碎念">
           <h2 class="fuwari-section-title mb-3">碎碎念</h2>
           @if (latestMoment(); as moment) {
-            <p
-              class="max-h-48 overflow-y-auto break-words whitespace-pre-line text-sm leading-7"
-            >
-              {{ moment.text }}
-            </p>
+            <app-moment-body
+              class="max-h-48 overflow-y-auto"
+              [text]="moment.text"
+            />
             <time
               class="fuwari-muted mt-2 block text-xs"
               [attr.datetime]="moment.date"

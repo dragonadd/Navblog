@@ -1,6 +1,65 @@
+import { Marked } from 'marked'
+import { normalizeAnnouncementLink } from './announcement'
 import type { Moment } from './types'
 
 export const MOMENT_TEXT_LIMIT = 5000
+
+function escapeHtml(text: string) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function momentUrl(href: string) {
+  try {
+    const link = normalizeAnnouncementLink(href)
+    // 由页面的 <base href> 解析站内链接，兼容子目录部署。
+    return escapeHtml(link.startsWith('/') ? '.' + link : link)
+  } catch {
+    return ''
+  }
+}
+
+const markdown = new Marked({
+  gfm: true,
+  breaks: true,
+  // 原始 HTML 和普通文字一样处理，避免 HTML 块吞掉随后的换行和 Markdown。
+  tokenizer: { html: () => undefined, tag: () => undefined },
+  renderer: {
+    link({ href, title, tokens }) {
+      const text = this.parser.parseInline(tokens)
+      const url = momentUrl(href)
+      if (!url) return text
+      const target = /^https?:/i.test(url)
+        ? ' target="_blank" rel="noopener noreferrer"'
+        : ''
+      const tip = title ? ` title="${escapeHtml(title)}"` : ''
+      return `<a href="${url}"${tip}${target}>${text}</a>`
+    },
+    image({ href, title, text }) {
+      const url = momentUrl(href)
+      if (!url) return escapeHtml(text)
+      const tip = title ? ` title="${escapeHtml(title)}"` : ''
+      return `<img src="${url}" alt="${escapeHtml(text)}"${tip} loading="lazy" />`
+    },
+    space({ raw }) {
+      // 相邻块本身会换行，只补回原文中的空行。
+      return '<br>'.repeat(Math.max(0, raw.split('\n').length - 2))
+    },
+    listitem(item) {
+      if (!item.task) return false
+      // 用只读符号保留勾选状态，Angular 会移除 innerHTML 中的表单控件。
+      const body = this.parser.parse(item.tokens, item.loose)
+      return `<li class="moment-task">${item.checked ? '☑' : '☐'} ${body}</li>`
+    },
+  },
+})
+
+export function renderMomentMarkdown(text: string): string {
+  return markdown.parse(text, { async: false })
+}
 
 function isoDate(value: unknown): string {
   if (typeof value !== 'string')

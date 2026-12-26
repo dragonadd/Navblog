@@ -2,7 +2,11 @@
 import fs from 'node:fs'
 import { normalizeThemeSettings } from '../src/shared/theme-settings'
 import { renderMarkdown } from '../src/shared/markdown'
-import { parseMoments, formatMomentDate } from '../src/shared/moments'
+import {
+  parseMoments,
+  formatMomentDate,
+  renderMomentMarkdown,
+} from '../src/shared/moments'
 import { parseAuth } from '../src/shared/auth'
 import path from 'node:path'
 import yaml from 'js-yaml'
@@ -123,7 +127,7 @@ export function momentsHtml(source: string): string {
         items
           .map(
             (m) =>
-              `<li id="moment-${m.id}"><time datetime="${m.date}">${escapeHtml(formatMomentDate(m.date))}</time><p class="whitespace-pre-line break-words">${escapeHtml(m.text)}</p></li>`,
+              `<li id="moment-${m.id}"><time datetime="${m.date}">${escapeHtml(formatMomentDate(m.date))}</time><div class="prose-moment break-words">${renderMomentMarkdown(m.text)}</div></li>`,
           )
           .join('') +
         '</ol>'

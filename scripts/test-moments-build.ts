@@ -11,7 +11,7 @@ const original = fs.existsSync(PATHS.moments)
 const fixture = {
   id: 'static-moment-check',
   date: '2026-11-10T01:00:00Z',
-  text: "<script>not-executable</script>\n换行验收 & 文本\n价格 $$5；匹配 $&；后缀 $'",
+  text: "<script>not-executable</script>\n换行验收 & 文本\n价格 $$5；匹配 $&；后缀 $'\n\n**静态 Markdown** [关于](/about)",
 }
 const log = path.join(TEST_OUTPUT, 'moments-build.log')
 fs.mkdirSync(path.dirname(log), { recursive: true })
@@ -49,11 +49,14 @@ try {
   assert.ok(html.includes('id="moment-static-moment-check"'))
   assert.ok(
     html.includes(
-      '&lt;script&gt;not-executable&lt;/script&gt;\n换行验收 &amp; 文本',
+      '&lt;script&gt;not-executable&lt;/script&gt;<br>换行验收 &amp; 文本',
     ),
   )
   assert.ok(!html.includes('<script>not-executable</script>'))
-  assert.ok(html.includes("价格 $$5；匹配 $&amp;；后缀 $'"))
+  assert.ok(html.includes('价格 $$5；匹配 $&amp;；后缀 $&#39;'))
+  assert.ok(
+    html.includes('<strong>静态 Markdown</strong> <a href="./about">关于</a>'),
+  )
   assert.equal(
     JSON.parse(
       fs.readFileSync(path.join(PATHS.generated, 'moments.json'), 'utf8'),
